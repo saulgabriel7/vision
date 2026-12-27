@@ -5,8 +5,9 @@
 
 import type { ThemeMode } from '../types';
 
-export const THEME_STORAGE_KEY = 'horizonte27:theme';
-export const PRIVACY_STORAGE_KEY = 'horizonte27:privacy';
+export const THEME_STORAGE_KEY = 'vision:theme';
+export const PRIVACY_STORAGE_KEY = 'vision:privacy';
+const LEGACY_THEME_STORAGE_KEY = 'horizonte27:theme';
 
 const THEME_META_COLOR: Record<ThemeMode, string> = {
   light: '#F6F3EC',
@@ -15,7 +16,9 @@ const THEME_META_COLOR: Record<ThemeMode, string> = {
 
 export function getStoredTheme(): ThemeMode {
   try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    const saved =
+      localStorage.getItem(THEME_STORAGE_KEY) ??
+      localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
     return saved === 'dark' ? 'dark' : 'light';
   } catch {
     return 'light';
@@ -26,12 +29,19 @@ export function applyThemeToDOM(theme: ThemeMode): void {
   if (typeof document === 'undefined') {
     return;
   }
+  const color = THEME_META_COLOR[theme];
   document.documentElement.setAttribute('data-theme', theme);
+  document.documentElement.style.colorScheme = theme;
+  document.documentElement.style.backgroundColor = color;
 
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) {
-    themeMeta.setAttribute('content', THEME_META_COLOR[theme]);
-  }
+  // Recreate meta[name="theme-color"] so iOS Safari standalone repaints the status bar
+  document.querySelectorAll('meta[name="theme-color"]').forEach((el) => {
+    el.remove();
+  });
+  const themeMeta = document.createElement('meta');
+  themeMeta.name = 'theme-color';
+  themeMeta.content = color;
+  document.head.appendChild(themeMeta);
 
   try {
     localStorage.setItem(THEME_STORAGE_KEY, theme);

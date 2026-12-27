@@ -41,17 +41,37 @@
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('horizonte27:theme');
+          var saved =
+            localStorage.getItem('vision:theme') ||
+            localStorage.getItem('horizonte27:theme');
           var theme = saved === 'dark' ? 'dark' : 'light';
-          document.documentElement.setAttribute('data-theme', theme);
-          var privacy = localStorage.getItem('horizonte27:privacy') === 'true';
-          document.documentElement.setAttribute('data-privacy', String(privacy));
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) {
-            meta.setAttribute('content', theme === 'dark' ? '#111412' : '#F6F3EC');
+          var bg = theme === 'dark' ? '#111412' : '#F6F3EC';
+          if (saved && !localStorage.getItem('vision:theme')) {
+            localStorage.setItem('vision:theme', theme);
           }
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = theme;
+          document.documentElement.style.backgroundColor = bg;
+
+          var savedPrivacy =
+            localStorage.getItem('vision:privacy') ??
+            localStorage.getItem('horizonte27:privacy');
+          var privacy = savedPrivacy === 'true';
+          if (savedPrivacy !== null && localStorage.getItem('vision:privacy') === null) {
+            localStorage.setItem('vision:privacy', String(privacy));
+          }
+          document.documentElement.setAttribute('data-privacy', String(privacy));
+
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (el) {
+            el.remove();
+          });
+          var meta = document.createElement('meta');
+          meta.name = 'theme-color';
+          meta.content = bg;
+          document.head.appendChild(meta);
         } catch (_err) {
           document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.style.colorScheme = 'light';
         }
       })();
     </script>

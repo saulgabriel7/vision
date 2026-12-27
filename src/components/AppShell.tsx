@@ -220,7 +220,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* ====================================================================
           MAIN CONTENT VIEWPORT
          ==================================================================== */}
-      <main className="mx-auto max-w-6xl px-4 pb-28 pt-6 sm:px-6 sm:pb-32 sm:pt-8 lg:px-8 lg:pb-12 lg:pt-10">
+      <main className="mx-auto max-w-6xl px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pb-32 sm:pt-8 lg:px-8 lg:pb-12 lg:pt-10">
         {children}
       </main>
 
@@ -243,7 +243,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2 py-2 text-[10px] font-medium transition-colors sm:flex-none sm:min-w-[78px] sm:px-4 sm:py-2 sm:text-[11px] cursor-pointer ${
+                className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-full px-2 py-2.5 text-[10.5px] font-medium transition-colors sm:flex-none sm:min-w-[78px] sm:px-4 sm:py-2 sm:text-[11px] cursor-pointer ${
                   isActive
                     ? 'text-accent'
                     : 'text-text-muted hover:text-text-hero'
@@ -273,7 +273,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClick={openPalette}
             aria-label="Buscar ou abrir paleta de comandos (⌘K)"
             title="Buscar / Comandos (⌘K)"
-            className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2 py-2 text-[10px] font-medium transition-colors sm:flex-none sm:min-w-[78px] sm:px-4 sm:py-2 sm:text-[11px] cursor-pointer ${
+            className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-full px-2 py-2.5 text-[10.5px] font-medium transition-colors sm:flex-none sm:min-w-[78px] sm:px-4 sm:py-2 sm:text-[11px] cursor-pointer ${
               isPaletteOpen
                 ? 'text-accent'
                 : 'text-text-muted hover:text-text-hero'

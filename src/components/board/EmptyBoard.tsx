@@ -13,7 +13,7 @@ interface EmptyBoardProps {
 
 export function EmptyBoard({ onCreate, onLoadDemo, busy }: EmptyBoardProps) {
   return (
-    <div className="relative overflow-hidden rounded-[8px] border border-border bg-surface px-6 py-16 sm:px-12 sm:py-24">
+    <div className="relative overflow-hidden rounded-[8px] border border-border bg-surface px-5 py-10 sm:px-12 sm:py-20">
       <svg
         aria-hidden="true"
         viewBox="0 0 800 400"
@@ -35,14 +35,13 @@ export function EmptyBoard({ onCreate, onLoadDemo, busy }: EmptyBoardProps) {
         <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-text-muted tabular-nums">
           00 metas · Vision 2027
         </div>
-        <h2 className="mt-4 font-serif text-4xl leading-[1.08] tracking-tight text-text-hero sm:text-5xl">
+        <h2 className="mt-3 font-serif text-[34px] leading-[1.08] tracking-tight text-text-hero sm:mt-4 sm:text-5xl">
           Um ano inteiro, desenhado com intenção.
         </h2>
-        <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-text-muted sm:text-[15px]">
-          Comece por uma meta com valor, prazo e propósito. Nenhum saldo é presumido: os números
-          nascem dos seus aportes e ficam sincronizados na sua conta.
+        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-text-muted sm:mt-4 sm:text-[15px]">
+          Defina sua primeira conquista do ciclo ou carregue exemplos para explorar o painel.
         </p>
-        <div className="mt-9 flex flex-col items-center gap-3">
+        <div className="mt-6 flex flex-col items-center gap-3 sm:mt-9">
           <button type="button" onClick={onCreate} className={buttonClass('primary')}>
             Criar minha primeira meta de 2027
           </button>
