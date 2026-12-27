@@ -15,3 +15,5 @@ dist
 
 # Personal Backups / Snapshots
 *snapshot*.json
+.vercel
+.env*
