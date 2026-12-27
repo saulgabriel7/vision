@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   Vision — Design Tokens (Tailwind CSS v4)
+   Author: saulgabriel
+   Themes: Light Editorial (default) + Dark Nature (optional)
+   ============================================================================ */
+
+:root,
+[data-theme="light"] {
+  --bg: #F6F3EC;
+  --bg-subtle: #EDE8DD;
+  --surface: #FCFBF7;
+  --surface-elevated: #FFFFFF;
+  --border: #DDD6C7;
+  --text-hero: #171614;
+  --text-muted: #6E6A61;
+  --accent: #1D4D3E;
+  --accent-contrast: #FCFBF7;
+  --milestone: #A87C3E;
+  --danger: #B84233;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #111412;
+  --bg-subtle: #161A17;
+  --surface: #1B201D;
+  --surface-elevated: #222824;
+  --border: #2B332E;
+  --text-hero: #F2EFE9;
+  --text-muted: #9CA39B;
+  --accent: #5EA88A;
+  --accent-contrast: #111412;
+  --milestone: #D8B982;
+  --danger: #E06D5E;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-subtle: var(--bg-subtle);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-border: var(--border);
+  --color-text-hero: var(--text-hero);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-milestone: var(--milestone);
+  --color-danger: var(--danger);
+
+  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-arch-sm: var(--radius-sm);
+  --radius-arch-md: var(--radius-md);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--text-hero);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg);
+    color: var(--text-hero);
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: var(--text-hero);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+/* Tabular figures for all monetary values, indices, and dates */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft privacy blur applied exclusively to BRL monetary values (Shift + P) */
+.privacy-value {
+  transition: filter 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+[data-privacy="true"] .privacy-value {
+  filter: blur(7px);
+  opacity: 0.72;
+  user-select: none;
+}
+
+[data-privacy="true"] .privacy-value:focus {
+  filter: none;
+  opacity: 1;
+  user-select: auto;
+}
+
+/* Subtle architectural registration marks */
+.arch-hairline {
+  border-color: var(--border);
+}
+
+/* Smooth theme crossfade via View Transitions API */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 1ms;
+  }
+}
+
+/* Safe area utility helpers for iOS / iPadOS standalone PWA */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pb-safe-float {
+  padding-bottom: max(1rem, calc(env(safe-area-inset-bottom) + 0.625rem));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* iOS 27 Floating Liquid Glass Pill Tab Bar */
+.glass-tab-bar {
+  background: color-mix(in srgb, var(--surface-elevated) 78%, transparent);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  box-shadow:
+    0 12px 32px -8px rgba(23, 22, 20, 0.14),
+    0 2px 8px -2px rgba(23, 22, 20, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+[data-theme="dark"] .glass-tab-bar {
+  background: color-mix(in srgb, var(--surface-elevated) 76%, transparent);
+  border-color: color-mix(in srgb, var(--border) 95%, transparent);
+  box-shadow:
+    0 16px 38px -8px rgba(0, 0, 0, 0.55),
+    0 2px 10px -2px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-tab-pill {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-elevated));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+[data-theme="dark"] .glass-tab-pill {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}

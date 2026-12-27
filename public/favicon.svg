@@ -1,0 +1,11 @@
+<!-- Vision — Adaptive Horizon Favicon (saulgabriel) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
+  <style>
+    .mark { fill: #1D4D3E; }
+    @media (prefers-color-scheme: dark) {
+      .mark { fill: #5EA88A; }
+    }
+  </style>
+  <path class="mark" d="M5.5 13.75a6.5 6.5 0 0 1 13 0H5.5Z" />
+  <rect class="mark" x="2.5" y="15.75" width="19" height="1.75" rx="0.4" />
+</svg>

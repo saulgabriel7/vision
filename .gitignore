@@ -1,0 +1,17 @@
+# Dependencies & Build
+node_modules
+dist
+
+# OS
+.DS_Store
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+
+# Personal Backups / Snapshots
+*snapshot*.json
