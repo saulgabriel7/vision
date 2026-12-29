@@ -137,16 +137,46 @@ export class CloudflareAiError extends Error {
   }
 }
 
-/**
- * Calls the Cloudflare Workers AI REST API to generate a 4:3 image.
- * Supports both JSON `{ result: { image: "<base64>" } }` (FLUX models) and
- * raw binary image responses (Stable Diffusion models).
- */
 export type FetchLike = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) => Promise<Response>;
 
+/**
+ * Builds the model-specific request payload matching Cloudflare Workers AI's
+ * strict JSON schemas (`additionalProperties: false`).
+ *
+ * - `@cf/black-forest-labs/flux-1-schnell`: accepts only `{ prompt, steps }`
+ *   (no `width`, `height`, or `num_steps`; client crops cleanly to 4:3 WebP).
+ * - Stable Diffusion / DreamShaper models: accept `{ prompt, width, height }`.
+ * - Other custom models: minimal `{ prompt }` to avoid schema rejection.
+ */
+export function buildCloudflareModelPayload(
+  model: string,
+  prompt: string,
+): Record<string, unknown> {
+  const lower = model.toLowerCase();
+  if (lower.includes('flux-1-schnell')) {
+    return {
+      prompt,
+      steps: DEFAULT_FLUX_STEPS,
+    };
+  }
+  if (lower.includes('stable-diffusion') || lower.includes('dreamshaper')) {
+    return {
+      prompt,
+      width: GOAL_COVER_WIDTH,
+      height: GOAL_COVER_HEIGHT,
+    };
+  }
+  return { prompt };
+}
+
+/**
+ * Calls the Cloudflare Workers AI REST API to generate an editorial goal cover.
+ * Supports both JSON `{ result: { image: "<base64>" } }` (FLUX models) and
+ * raw binary image responses (Stable Diffusion models).
+ */
 export async function generateCoverWithCloudflare(options: {
   prompt: string;
   config: CloudflareConfig;
@@ -157,15 +187,7 @@ export async function generateCoverWithCloudflare(options: {
     config.accountId,
   )}/ai/run/${config.model}`;
 
-  const isFluxSchnell = config.model.includes('flux-1-schnell');
-  const bodyPayload: Record<string, unknown> = {
-    prompt,
-    width: GOAL_COVER_WIDTH,
-    height: GOAL_COVER_HEIGHT,
-  };
-  if (isFluxSchnell) {
-    bodyPayload.num_steps = DEFAULT_FLUX_STEPS;
-  }
+  const bodyPayload = buildCloudflareModelPayload(config.model, prompt);
 
   let response: Response;
   try {

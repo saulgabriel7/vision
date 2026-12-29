@@ -6,6 +6,7 @@ import {
   DEFAULT_CLOUDFLARE_IMAGE_MODEL,
   GOAL_COVER_HEIGHT,
   GOAL_COVER_WIDTH,
+  buildCloudflareModelPayload,
   buildGoalCoverPrompt,
   detectMimeTypeFromBase64,
   generateCoverWithCloudflare,
@@ -119,10 +120,21 @@ describe('Cloudflare Workers AI helpers', () => {
     expect(capturedAuth).toBe('Bearer cf-secret');
     expect(capturedBody).toEqual({
       prompt: 'Editorial landscape',
+      steps: 4,
+    });
+    expect(
+      buildCloudflareModelPayload(
+        '@cf/stabilityai/stable-diffusion-xl-base-1.0',
+        'Minimal home',
+      ),
+    ).toEqual({
+      prompt: 'Minimal home',
       width: GOAL_COVER_WIDTH,
       height: GOAL_COVER_HEIGHT,
-      num_steps: 4,
     });
+    expect(
+      buildCloudflareModelPayload('@cf/custom/unknown-model', 'Custom'),
+    ).toEqual({ prompt: 'Custom' });
     expect(result).toEqual({
       imageBase64: '/9j/4AAQSkZJRgABAQAAAQABAAD/',
       mimeType: 'image/jpeg',
