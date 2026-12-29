@@ -5,13 +5,14 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { ImagePlus, Trash2, X } from 'lucide-react';
+import { ImagePlus, Sparkles, Trash2, X } from 'lucide-react';
 import {
   ALLOWED_UPLOAD_MIME_TYPES,
   MAX_RAW_IMAGE_BYTES,
   compressImageToWebP,
 } from '../../db';
 import { useImageUrl } from '../../hooks/useImageUrl';
+import { coverGenerationService } from '../../services';
 import type { GoalCategory, GoalPriority, VisionGoal, YearMonth } from '../../types';
 import {
   DEFAULT_END_MONTH,
@@ -26,6 +27,7 @@ import {
   monthDiff,
   projectCompletionMonth,
 } from '../../utils';
+import { useAuth } from '../AuthContext';
 import { useData, type CoverImageInput, type GoalInput } from '../DataContext';
 import { useToast } from '../Toast';
 import {
@@ -119,7 +121,9 @@ interface GoalDrawerProps {
 }
 
 export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: GoalDrawerProps) {
-  const { createGoal, updateGoal, deleteGoal, transactions, referenceMonth } = useData();
+  const { session } = useAuth();
+  const { createGoal, updateGoal, deleteGoal, transactions, referenceMonth, generatingCoverGoalIds } =
+    useData();
   const { notify } = useToast();
   const ids = {
     title: useId(),
@@ -139,6 +143,7 @@ export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: G
   const [draft, setDraft] = useState<GoalDraft>(() => goalToDraft(goal));
   const [cover, setCover] = useState<CoverState>({ kind: 'keep' });
   const [compressing, setCompressing] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -255,6 +260,48 @@ export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: G
     setCover(goal?.imageId ? { kind: 'remove' } : { kind: 'keep' });
   };
 
+  const handleGenerateAiCover = async () => {
+    const trimmedTitle = draft.title.trim();
+    if (!trimmedTitle) {
+      setShowErrors(true);
+      notify('Informe o título da meta antes de gerar a capa com IA.', 'danger');
+      return;
+    }
+    if (!session?.access_token) {
+      notify('Sessão indisponível para gerar capa com IA.', 'danger');
+      return;
+    }
+    setGeneratingAi(true);
+    try {
+      const result = await coverGenerationService.generateCoverBlob({
+        title: trimmedTitle,
+        category: draft.category,
+        why: draft.why,
+        accessToken: session.access_token,
+      });
+      const previewUrl = URL.createObjectURL(result.blob);
+      setPreview(previewUrl);
+      setCover({
+        kind: 'replace',
+        image: {
+          blob: result.blob,
+          mimeType: result.mimeType,
+          width: result.width,
+          height: result.height,
+          sizeBytes: result.sizeBytes,
+          originalName: result.originalName,
+        },
+        previewUrl,
+      });
+      setConfirmClose(false);
+      notify('Capa gerada com Cloudflare Workers AI. Salve para aplicar.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Não foi possível gerar a capa com IA.', 'danger');
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
   const discard = () => {
     setDraft(baseline);
     setPreview(null);
@@ -319,15 +366,20 @@ export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: G
     }
   };
 
-  const coverInfo = compressing
-    ? 'Comprimindo para WebP 4:3'
-    : cover.kind === 'replace'
-      ? `${cover.image.mimeType === 'image/webp' ? 'WebP' : 'JPEG'} · ${cover.image.width}×${cover.image.height} · ${formatBytes(cover.image.sizeBytes)} · não salva`
-      : cover.kind === 'remove'
-        ? 'Capa será removida ao salvar'
-        : coverUrl
-          ? '4:3 · armazenada localmente'
-          : 'Proporção 4:3 · WebP automático';
+  const isGeneratingBg = Boolean(goal && generatingCoverGoalIds.has(goal.id));
+  const coverInfo = generatingAi || isGeneratingBg
+    ? 'Gerando capa 4:3 via Cloudflare AI'
+    : compressing
+      ? 'Comprimindo para WebP 4:3'
+      : cover.kind === 'replace'
+        ? `${cover.image.mimeType === 'image/webp' ? 'WebP' : 'JPEG'} · ${cover.image.width}×${cover.image.height} · ${formatBytes(cover.image.sizeBytes)} · não salva`
+        : cover.kind === 'remove'
+          ? 'Capa será removida ao salvar'
+          : coverUrl
+            ? '4:3 · armazenada no Supabase'
+            : mode === 'create'
+              ? 'Gerada automaticamente via IA ao criar'
+              : 'Proporção 4:3 · WebP automático';
 
   const header = (
     <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-7">
@@ -385,7 +437,7 @@ export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: G
         <button
           type="button"
           onClick={save}
-          disabled={saving || compressing || (mode === 'edit' && !dirty)}
+          disabled={saving || compressing || generatingAi || (mode === 'edit' && !dirty)}
           className={`${buttonClass('primary')} flex-1 sm:flex-none`}
         >
           {mode === 'create' ? 'Criar meta' : 'Salvar alterações'}
@@ -401,7 +453,12 @@ export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: G
         <section className="space-y-3" aria-label="Capa">
           <SectionLabel>Capa 4:3</SectionLabel>
           <div className="overflow-hidden rounded-[8px] border border-border">
-            <GoalCover url={coverUrl} category={draft.category} alt={`Capa da meta ${draft.title}`} />
+            <GoalCover
+              url={coverUrl}
+              category={draft.category}
+              alt={`Capa da meta ${draft.title}`}
+              generating={generatingAi || isGeneratingBg}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -416,14 +473,28 @@ export function GoalDrawer({ mode, goal, position, onClose, onRequestAporte }: G
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              disabled={compressing}
+              disabled={compressing || generatingAi}
               className={buttonClass('secondary', 'sm')}
             >
               <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.75} />
               {coverUrl ? 'Trocar capa' : 'Enviar capa'}
             </button>
+            <button
+              type="button"
+              onClick={handleGenerateAiCover}
+              disabled={compressing || generatingAi || isGeneratingBg}
+              className={buttonClass('secondary', 'sm')}
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {generatingAi ? 'Gerando...' : coverUrl ? 'Regenerar com IA' : 'Gerar com IA'}
+            </button>
             {coverUrl && (
-              <button type="button" onClick={removeCover} className={buttonClass('ghost', 'sm')}>
+              <button
+                type="button"
+                onClick={removeCover}
+                disabled={generatingAi}
+                className={buttonClass('ghost', 'sm')}
+              >
                 Remover capa
               </button>
             )}

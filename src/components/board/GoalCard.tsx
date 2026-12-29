@@ -7,6 +7,7 @@ import { motion } from 'motion/react';
 import { useImageUrl } from '../../hooks/useImageUrl';
 import type { GoalMetrics, VisionGoal } from '../../types';
 import { formatGoalIndex, formatPercentPTBR } from '../../utils';
+import { useData } from '../DataContext';
 import { GoalCover, Money, PaceBadge, ProgressBar } from '../ui';
 
 interface GoalCardProps {
@@ -18,7 +19,9 @@ interface GoalCardProps {
 }
 
 export function GoalCard({ goal, position, metrics, onOpen, onAporte }: GoalCardProps) {
+  const { generatingCoverGoalIds } = useData();
   const coverUrl = useImageUrl(goal.imageId);
+  const isGeneratingCover = !coverUrl && generatingCoverGoalIds.has(goal.id);
 
   return (
     <motion.article
@@ -42,7 +45,7 @@ export function GoalCard({ goal, position, metrics, onOpen, onAporte }: GoalCard
         className="block w-full cursor-pointer text-left"
       >
         <div className="border-y border-border">
-          <GoalCover url={coverUrl} category={goal.category} />
+          <GoalCover url={coverUrl} category={goal.category} generating={isGeneratingCover} />
         </div>
         <div className="px-4 pt-4">
           <h3 className="line-clamp-2 font-serif text-[1.7rem] leading-[1.08] tracking-tight text-text-hero">

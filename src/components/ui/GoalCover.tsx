@@ -10,9 +10,10 @@ interface GoalCoverProps {
   url: string | null;
   category: GoalCategory;
   alt?: string;
+  generating?: boolean;
 }
 
-export function GoalCover({ url, category, alt = '' }: GoalCoverProps) {
+export function GoalCover({ url, category, alt = '', generating = false }: GoalCoverProps) {
   return (
     <div className="relative aspect-[4/3] w-full overflow-hidden bg-bg-subtle">
       {url ? (
@@ -25,13 +26,19 @@ export function GoalCover({ url, category, alt = '' }: GoalCoverProps) {
           className="h-full w-full object-cover"
         />
       ) : (
-        <ConstructionPlaceholder category={category} />
+        <ConstructionPlaceholder category={category} generating={generating} />
       )}
     </div>
   );
 }
 
-function ConstructionPlaceholder({ category }: { category: GoalCategory }) {
+function ConstructionPlaceholder({
+  category,
+  generating = false,
+}: {
+  category: GoalCategory;
+  generating?: boolean;
+}) {
   const gridX = [50, 100, 150, 200, 250, 300, 350];
   const gridY = [50, 100, 150, 200, 250];
 
@@ -60,8 +67,14 @@ function ConstructionPlaceholder({ category }: { category: GoalCategory }) {
       <span aria-hidden="true" className="absolute left-2.5 top-1.5 font-mono text-xs text-text-muted/70">+</span>
       <span aria-hidden="true" className="absolute right-2.5 top-1.5 font-mono text-xs text-text-muted/70">+</span>
       <span aria-hidden="true" className="absolute bottom-1.5 right-2.5 font-mono text-xs text-text-muted/70">+</span>
-      <span className="absolute bottom-2 left-3 font-mono text-[10px] uppercase tracking-[0.14em] text-text-muted">
-        {getCategoryOption(category).indexLabel} · Sem capa
+      <span
+        className={`absolute bottom-2 left-3 font-mono text-[10px] uppercase tracking-[0.14em] ${
+          generating ? 'animate-pulse text-accent' : 'text-text-muted'
+        }`}
+      >
+        {generating
+          ? `${getCategoryOption(category).indexLabel} · Gerando capa via IA`
+          : `${getCategoryOption(category).indexLabel} · Sem capa`}
       </span>
     </>
   );

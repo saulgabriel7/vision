@@ -18,6 +18,7 @@ import {
 } from 'react';
 import {
   clearSignedCoverUrlCache,
+  coverGenerationService,
   goalsService,
   invalidateSignedCoverUrl,
   storageService,
@@ -42,6 +43,7 @@ import {
   isISODate,
 } from '../utils';
 import { useAuth } from './AuthContext';
+import { useToast } from './Toast';
 
 export interface GoalInput {
   title: string;
@@ -93,6 +95,7 @@ interface DataContextValue {
   referenceMonth: YearMonth;
   syncStatus: SyncStatus;
   lastSyncedAt: string | null;
+  generatingCoverGoalIds: ReadonlySet<string>;
   createGoal: (input: GoalInput, cover: CoverImageInput | null) => Promise<VisionGoal>;
   updateGoal: (id: string, input: GoalInput, cover: CoverChange) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
@@ -136,13 +139,17 @@ function newGoalUuid(): string {
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
+  const { notify } = useToast();
   const [goals, setGoals] = useState<VisionGoal[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [generatingCoverGoalIds, setGeneratingCoverGoalIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const referenceMonth = useMemo(() => getPlanningReferenceMonth(), []);
 
   const reload = useCallback(async () => {
@@ -219,6 +226,60 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [reload],
   );
 
+  const autoGenerateCoverForGoal = useCallback(
+    async (
+      goalId: string,
+      userId: string,
+      accessToken: string,
+      input: Pick<GoalInput, 'title' | 'category' | 'why'>,
+    ) => {
+      setGeneratingCoverGoalIds((prev) => {
+        const next = new Set(prev);
+        next.add(goalId);
+        return next;
+      });
+
+      let uploadedPath: string | null = null;
+      try {
+        const generated = await coverGenerationService.generateCoverBlob({
+          title: input.title,
+          category: input.category,
+          why: input.why,
+          accessToken,
+        });
+
+        uploadedPath = await storageService.uploadCompressedCoverBlob(
+          userId,
+          goalId,
+          generated.blob,
+          generated.mimeType,
+        );
+        invalidateSignedCoverUrl(uploadedPath);
+
+        await goalsService.update(goalId, {
+          coverImagePath: uploadedPath,
+        });
+        await reload();
+        notify(`Capa gerada automaticamente para "${input.title.trim()}".`);
+      } catch (err) {
+        if (uploadedPath) {
+          void storageService.removeGoalCover(uploadedPath).catch(() => undefined);
+        }
+        const detail =
+          err instanceof Error ? err.message : 'Falha na geração automática da capa.';
+        notify(`Meta salva sem capa automática: ${detail}`, 'danger');
+      } finally {
+        setGeneratingCoverGoalIds((prev) => {
+          if (!prev.has(goalId)) return prev;
+          const next = new Set(prev);
+          next.delete(goalId);
+          return next;
+        });
+      }
+    },
+    [reload, notify],
+  );
+
   const createGoal = useCallback(
     async (input: GoalInput, cover: CoverImageInput | null) => {
       if (!user) {
@@ -251,6 +312,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
           motivationNote: input.why ?? null,
         });
         await reload();
+
+        // Automatic Cloudflare Workers AI cover generation when created without manual cover
+        if (!cover && session?.access_token) {
+          void autoGenerateCoverForGoal(created.id, user.id, session.access_token, {
+            title: input.title,
+            category: input.category,
+            why: input.why,
+          });
+        }
+
         return created;
       } catch (err) {
         if (coverImagePath) {
@@ -259,7 +330,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [user, reload],
+    [user, session?.access_token, reload, autoGenerateCoverForGoal],
   );
 
   const updateGoal = useCallback(
@@ -483,6 +554,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       referenceMonth,
       syncStatus,
       lastSyncedAt,
+      generatingCoverGoalIds,
       createGoal,
       updateGoal,
       deleteGoal,
@@ -501,6 +573,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       referenceMonth,
       syncStatus,
       lastSyncedAt,
+      generatingCoverGoalIds,
       createGoal,
       updateGoal,
       deleteGoal,
