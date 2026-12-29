@@ -4,11 +4,13 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   CloudflareAiError,
   DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+  DEFAULT_CLOUDFLARE_PROMPT_MODEL,
   GOAL_COVER_HEIGHT,
   GOAL_COVER_WIDTH,
   buildCloudflareModelPayload,
   buildGoalCoverPrompt,
   detectMimeTypeFromBase64,
+  enrichGoalCoverPromptWithCloudflare,
   generateCoverWithCloudflare,
   readCloudflareConfigFromEnv,
   verifySupabaseUserJwt,
@@ -63,6 +65,7 @@ describe('Cloudflare Workers AI helpers', () => {
       accountId: 'acc-123',
       apiToken: 'tok-456',
       model: DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+      promptModel: DEFAULT_CLOUDFLARE_PROMPT_MODEL,
     });
     expect(
       readCloudflareConfigFromEnv({
@@ -205,6 +208,46 @@ describe('Cloudflare Workers AI helpers', () => {
     ).rejects.toBeInstanceOf(CloudflareAiError);
   });
 
+  it('enriches pt-BR goal into concrete English prompt via Cloudflare LLM with fallback', async () => {
+    const okFetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            response:
+              'Editorial photograph of a sleek minimalist fitness gym with matte black dumbbells and warm morning sunlight, no text, no letters, no numbers, no logos.',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const enriched = await enrichGoalCoverPromptWithCloudflare({
+      goal: { title: 'Academia', category: 'viagem' },
+      config: {
+        accountId: 'acc-1',
+        apiToken: 'tok-1',
+        model: DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+      },
+      fetchImpl: okFetch,
+    });
+    expect(enriched).toContain('minimalist fitness gym');
+
+    const failedFetch = async () =>
+      new Response('error', { status: 500 });
+
+    const fallback = await enrichGoalCoverPromptWithCloudflare({
+      goal: { title: 'Academia', category: 'viagem' },
+      config: {
+        accountId: 'acc-1',
+        apiToken: 'tok-1',
+        model: DEFAULT_CLOUDFLARE_IMAGE_MODEL,
+      },
+      fetchImpl: failedFetch,
+    });
+    expect(fallback).toContain('Academia');
+    expect(fallback).toContain('Strictly no text');
+  });
+
   it('rejects missing Bearer header in verifySupabaseUserJwt', async () => {
     const res = await verifySupabaseUserJwt(undefined, {});
     expect(res).toMatchObject({ ok: false, status: 401 });
@@ -227,6 +270,7 @@ describe('HTTP endpoint /api/generate-cover', () => {
               model: DEFAULT_CLOUDFLARE_IMAGE_MODEL,
             }
           : null,
+      enrichPrompt: async ({ goal }) => `Enriched English prompt for ${goal.title}`,
       generateImage: async () => ({
         imageBase64: '/9j/mocked-image',
         mimeType: 'image/jpeg',

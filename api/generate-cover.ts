@@ -10,7 +10,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
 import {
   CloudflareAiError,
-  buildGoalCoverPrompt,
+  enrichGoalCoverPromptWithCloudflare,
   generateCoverWithCloudflare,
   readCloudflareConfigFromEnv,
   verifySupabaseUserJwt,
@@ -35,6 +35,7 @@ const generateCoverBodySchema = z.object({
 export interface GenerateCoverHandlerDeps {
   verifyAuth?: typeof verifySupabaseUserJwt;
   readConfig?: typeof readCloudflareConfigFromEnv;
+  enrichPrompt?: typeof enrichGoalCoverPromptWithCloudflare;
   generateImage?: typeof generateCoverWithCloudflare;
 }
 
@@ -43,6 +44,7 @@ export function createGenerateCoverHandler(
 ) {
   const verifyAuth = deps.verifyAuth ?? verifySupabaseUserJwt;
   const readConfig = deps.readConfig ?? readCloudflareConfigFromEnv;
+  const enrichPrompt = deps.enrichPrompt ?? enrichGoalCoverPromptWithCloudflare;
   const generateImage = deps.generateImage ?? generateCoverWithCloudflare;
 
   return async function handler(
@@ -93,10 +95,13 @@ export function createGenerateCoverHandler(
     }
 
     try {
-      const prompt = buildGoalCoverPrompt({
-        title: parsed.data.title,
-        category: parsed.data.category,
-        why: parsed.data.why ?? null,
+      const prompt = await enrichPrompt({
+        goal: {
+          title: parsed.data.title,
+          category: parsed.data.category,
+          why: parsed.data.why ?? null,
+        },
+        config,
       });
 
       const generated = await generateImage({ prompt, config });

@@ -15,9 +15,13 @@ import { extractBearerToken } from './auth.js';
 export const DEFAULT_CLOUDFLARE_IMAGE_MODEL =
   '@cf/black-forest-labs/flux-1-schnell';
 
+export const DEFAULT_CLOUDFLARE_PROMPT_MODEL =
+  '@cf/meta/llama-3.1-8b-instruct-fast';
+
 export const GOAL_COVER_WIDTH = 1024;
 export const GOAL_COVER_HEIGHT = 768; // Exact 4:3 matching Vision GoalCover
 export const DEFAULT_FLUX_STEPS = 4;
+const PROMPT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 
 export type SupportedCoverMime = 'image/jpeg' | 'image/png' | 'image/webp';
@@ -26,6 +30,7 @@ export interface CloudflareConfig {
   accountId: string;
   apiToken: string;
   model: string;
+  promptModel?: string;
 }
 
 export interface GoalCoverPromptInput {
@@ -44,48 +49,107 @@ export type UserJwtAuthResult =
   | { ok: true; userId: string }
   | { ok: false; status: 401 | 500; error: string };
 
-const CATEGORY_ART_DIRECTION: Record<GoalCategory, string> = {
-  patrimonio:
-    'refined architectural interior, warm oak desk, sculptural bronze object, quiet prosperity atmosphere',
-  reserva:
-    'serene architectural sanctuary, calm stone textures, warm morning sunlight through linen curtains, sense of stability',
-  moradia:
-    'minimalist modern architectural home interior, travertine, warm wood, soft natural daylight, Kinfolk magazine aesthetic',
-  viagem:
-    'breathtaking editorial travel landscape photography, golden hour natural light, serene horizon, poetic atmosphere',
-  educacao:
-    'quiet modern library study, warm sunlight across architectural shelves and open linen-bound books, calm focus',
-  mobilidade:
-    'scenic coastal highway or sleek minimalist mobility scene at golden hour, architectural framing, calm motion',
-  experiencia:
-    'memorable editorial lifestyle scene, warm natural light, tactile textures, authentic candid atmosphere',
-  outro:
-    'calm architectural still life, warm cream stone, botanical shadow, soft natural daylight, timeless composition',
-};
+const PROMPT_SYSTEM_INSTRUCTION = [
+  'You write concise, literal English photography prompts for FLUX image generation based on a Brazilian Portuguese personal goal.',
+  'Rules:',
+  '1. Translate Brazilian Portuguese everyday meanings accurately — watch out for false cognates: "Academia" = modern fitness gym with dumbbells, squat rack, and sunlit training floor (NEVER a university or classical columns); "Reserva" or "Reserva de emergência" = calm financial peace of mind shown as a serene minimalist home interior or warm architectural still life (NEVER a medical first-aid kit); "Casa" = house; "Carro" = car; "Moto" = motorcycle; "Casamento" = wedding; "Setup" = minimalist modern desk workstation.',
+  '2. Describe ONLY concrete visible subjects, setting, lighting, and camera framing — never write titles, slogans, years, or abstract concepts.',
+  '3. Focus primarily on the literal subject in the Title (and Motivation note if provided). Ignore the Category if it does not match the Title.',
+  '4. Aesthetic: modern editorial photography, warm natural daylight, muted earthy tones, medium-format film look, shallow depth of field.',
+  '5. Always end with: no text, no letters, no numbers, no logos.',
+  '6. Output ONLY one single-paragraph English prompt (35 to 60 words), nothing else.',
+  '',
+  'Example input: Title (pt-BR): Academia | Category: viagem',
+  'Example output: Editorial photograph of a sleek minimalist fitness gym interior with matte black dumbbells on a wooden rack, kettlebells, and warm morning sunlight streaming through tall industrial windows onto a clean training floor, medium-format film photography, warm earthy tones, shallow depth of field, no text, no letters, no numbers, no logos.',
+].join('\n');
 
 function sanitizePromptSegment(value: string, maxLen: number): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, maxLen);
 }
 
 /**
- * Builds an editorial, Vision-aligned 4:3 image prompt from goal metadata.
- * Keeps output strictly text-free and faithful to the calm architectural palette.
+ * Fallback static prompt builder when LLM enrichment is unavailable.
+ * Keeps the user's title/why as the clear subject without overriding it with
+ * unrelated category scenery.
  */
 export function buildGoalCoverPrompt(input: GoalCoverPromptInput): string {
   const title = sanitizePromptSegment(input.title, 120);
   const why = input.why ? sanitizePromptSegment(input.why, 220) : '';
-  const direction =
-    CATEGORY_ART_DIRECTION[input.category] ?? CATEGORY_ART_DIRECTION.outro;
 
   const parts = [
-    `Editorial photography representing the personal goal: "${title}".`,
-    why ? `Context and mood: ${why}.` : null,
-    `Visual direction: ${direction}.`,
-    'Shot on medium format film, warm natural daylight, muted earthy palette with deep forest green and warm paper tones, refined architectural framing, shallow depth of field, high detail, 4:3 landscape composition.',
+    `Literal editorial photograph depicting: "${title}".`,
+    why ? `Additional visual context: ${why}.` : null,
+    'Modern editorial photography, shot on medium format film, warm natural daylight, muted earthy palette, clean minimalist framing, shallow depth of field, high detail, 4:3 landscape composition.',
     'Strictly no text, no letters, no numbers, no logos, no watermarks, no UI overlays, no borders.',
   ];
 
   return parts.filter(Boolean).join(' ');
+}
+
+/**
+ * Uses a fast Cloudflare Workers AI text model to translate a Brazilian
+ * Portuguese goal into a concrete English visual photography prompt for FLUX.
+ * Falls back cleanly to `buildGoalCoverPrompt` on any error or timeout.
+ */
+export async function enrichGoalCoverPromptWithCloudflare(options: {
+  goal: GoalCoverPromptInput;
+  config: CloudflareConfig;
+  fetchImpl?: FetchLike;
+}): Promise<string> {
+  const { goal, config, fetchImpl = fetch } = options;
+  const fallback = buildGoalCoverPrompt(goal);
+  const promptModel = config.promptModel || DEFAULT_CLOUDFLARE_PROMPT_MODEL;
+  const title = sanitizePromptSegment(goal.title, 120);
+  const why = goal.why ? sanitizePromptSegment(goal.why, 220) : '';
+
+  const userLines = [`Title (pt-BR): ${title}`, `Category: ${goal.category}`];
+  if (why) {
+    userLines.push(`Motivation (pt-BR): ${why}`);
+  }
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+    config.accountId,
+  )}/ai/run/${promptModel}`;
+
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        max_tokens: 140,
+        temperature: 0.35,
+        messages: [
+          { role: 'system', content: PROMPT_SYSTEM_INSTRUCTION },
+          { role: 'user', content: userLines.join(' | ') },
+        ],
+      }),
+      signal: AbortSignal.timeout(PROMPT_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      return fallback;
+    }
+
+    const data = (await response.json()) as {
+      success?: boolean;
+      result?: { response?: string };
+    };
+    const raw = data.result?.response?.replace(/\s+/g, ' ').trim();
+    if (!raw || raw.length < 20) {
+      return fallback;
+    }
+
+    const cleaned = raw.replace(/^["']|["']$/g, '').slice(0, 600);
+    if (!/no text/i.test(cleaned)) {
+      return `${cleaned} Strictly no text, no letters, no numbers, no logos.`;
+    }
+    return cleaned;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -98,12 +162,14 @@ export function readCloudflareConfigFromEnv(
   const apiToken = env.CLOUDFLARE_API_TOKEN?.trim() ?? '';
   const model =
     env.CLOUDFLARE_IMAGE_MODEL?.trim() || DEFAULT_CLOUDFLARE_IMAGE_MODEL;
+  const promptModel =
+    env.CLOUDFLARE_PROMPT_MODEL?.trim() || DEFAULT_CLOUDFLARE_PROMPT_MODEL;
 
   if (!accountId || !apiToken) {
     return null;
   }
 
-  return { accountId, apiToken, model };
+  return { accountId, apiToken, model, promptModel };
 }
 
 /**
