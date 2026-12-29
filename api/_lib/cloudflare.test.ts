@@ -7,7 +7,7 @@ import {
   DEFAULT_CLOUDFLARE_PROMPT_MODEL,
   GOAL_COVER_HEIGHT,
   GOAL_COVER_WIDTH,
-  buildCloudflareModelPayload,
+  buildCloudflareModelRequest,
   buildGoalCoverPrompt,
   detectMimeTypeFromBase64,
   enrichGoalCoverPromptWithCloudflare,
@@ -51,7 +51,7 @@ describe('Cloudflare Workers AI helpers', () => {
     expect(prompt).not.toContain('  ');
   });
 
-  it('reads Cloudflare env config with default FLUX.1 Schnell model', () => {
+  it('reads Cloudflare env config with default FLUX.2 Klein 9B model', () => {
     expect(readCloudflareConfigFromEnv({})).toBeNull();
     expect(
       readCloudflareConfigFromEnv({ CLOUDFLARE_ACCOUNT_ID: 'acc-1' }),
@@ -83,19 +83,22 @@ describe('Cloudflare Workers AI helpers', () => {
     expect(detectMimeTypeFromBase64('unknown', 'image/jpeg')).toBe('image/jpeg');
   });
 
-  it('calls Cloudflare Workers AI REST endpoint and parses JSON base64 response', async () => {
+  it('calls Cloudflare Workers AI REST endpoint (multipart for FLUX.2) and parses JSON base64 response', async () => {
     let capturedUrl = '';
     let capturedAuth = '';
-    let capturedBody: Record<string, unknown> = {};
+    let capturedFields: Record<string, string> = {};
 
     const mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       capturedUrl = String(input);
       const headers = init?.headers as Record<string, string>;
       capturedAuth = headers.Authorization ?? '';
-      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<
-        string,
-        unknown
-      >;
+      if (init?.body instanceof FormData) {
+        const entries: Record<string, string> = {};
+        init.body.forEach((value, key) => {
+          entries[key] = String(value);
+        });
+        capturedFields = entries;
+      }
 
       return new Response(
         JSON.stringify({
@@ -121,23 +124,66 @@ describe('Cloudflare Workers AI helpers', () => {
       `https://api.cloudflare.com/client/v4/accounts/acc-999/ai/run/${DEFAULT_CLOUDFLARE_IMAGE_MODEL}`,
     );
     expect(capturedAuth).toBe('Bearer cf-secret');
-    expect(capturedBody).toEqual({
+    expect(capturedFields).toEqual({
       prompt: 'Editorial landscape',
-      steps: 4,
+      width: String(GOAL_COVER_WIDTH),
+      height: String(GOAL_COVER_HEIGHT),
+      steps: '4',
     });
     expect(
-      buildCloudflareModelPayload(
+      buildCloudflareModelRequest(
+        '@cf/leonardo/lucid-origin',
+        'Seoul skyline',
+      ),
+    ).toEqual({
+      kind: 'json',
+      body: {
+        prompt: 'Seoul skyline',
+        width: GOAL_COVER_WIDTH,
+        height: GOAL_COVER_HEIGHT,
+        guidance: 5,
+        steps: 20,
+      },
+    });
+    expect(
+      buildCloudflareModelRequest(
+        '@cf/black-forest-labs/flux-1-schnell',
+        'Seoul skyline',
+      ),
+    ).toEqual({
+      kind: 'json',
+      body: { prompt: 'Seoul skyline', steps: 8 },
+    });
+    expect(
+      buildCloudflareModelRequest(
+        '@cf/black-forest-labs/flux-2-klein-9b',
+        'Seoul skyline',
+      ),
+    ).toEqual({
+      kind: 'multipart',
+      fields: {
+        prompt: 'Seoul skyline',
+        width: String(GOAL_COVER_WIDTH),
+        height: String(GOAL_COVER_HEIGHT),
+        steps: '4',
+      },
+    });
+    expect(
+      buildCloudflareModelRequest(
         '@cf/stabilityai/stable-diffusion-xl-base-1.0',
         'Minimal home',
       ),
     ).toEqual({
-      prompt: 'Minimal home',
-      width: GOAL_COVER_WIDTH,
-      height: GOAL_COVER_HEIGHT,
+      kind: 'json',
+      body: {
+        prompt: 'Minimal home',
+        width: GOAL_COVER_WIDTH,
+        height: GOAL_COVER_HEIGHT,
+      },
     });
     expect(
-      buildCloudflareModelPayload('@cf/custom/unknown-model', 'Custom'),
-    ).toEqual({ prompt: 'Custom' });
+      buildCloudflareModelRequest('@cf/custom/unknown-model', 'Custom'),
+    ).toEqual({ kind: 'json', body: { prompt: 'Custom' } });
     expect(result).toEqual({
       imageBase64: '/9j/4AAQSkZJRgABAQAAAQABAAD/',
       mimeType: 'image/jpeg',

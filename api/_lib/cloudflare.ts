@@ -13,14 +13,16 @@ import type { Database } from '../../src/types/supabase.js';
 import { extractBearerToken } from './auth.js';
 
 export const DEFAULT_CLOUDFLARE_IMAGE_MODEL =
-  '@cf/black-forest-labs/flux-1-schnell';
+  '@cf/black-forest-labs/flux-2-klein-9b';
 
 export const DEFAULT_CLOUDFLARE_PROMPT_MODEL =
   '@cf/meta/llama-3.1-8b-instruct-fast';
 
 export const GOAL_COVER_WIDTH = 1024;
 export const GOAL_COVER_HEIGHT = 768; // Exact 4:3 matching Vision GoalCover
-export const DEFAULT_FLUX_STEPS = 4;
+export const DEFAULT_FLUX_STEPS = 8;
+export const DEFAULT_LUCID_STEPS = 20;
+export const DEFAULT_LUCID_GUIDANCE = 5;
 const PROMPT_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 
@@ -50,17 +52,16 @@ export type UserJwtAuthResult =
   | { ok: false; status: 401 | 500; error: string };
 
 const PROMPT_SYSTEM_INSTRUCTION = [
-  'You write concise, literal English photography prompts for FLUX image generation based on a Brazilian Portuguese personal goal.',
+  'You are a creative director writing vivid, iconic English photography prompts for a personal Vision Board app based on a Brazilian Portuguese goal.',
   'Rules:',
-  '1. Translate Brazilian Portuguese everyday meanings accurately — watch out for false cognates: "Academia" = modern fitness gym with dumbbells, squat rack, and sunlit training floor (NEVER a university or classical columns); "Reserva" or "Reserva de emergência" = calm financial peace of mind shown as a serene minimalist home interior or warm architectural still life (NEVER a medical first-aid kit); "Casa" = house; "Carro" = car; "Moto" = motorcycle; "Casamento" = wedding; "Setup" = minimalist modern desk workstation.',
-  '2. Describe ONLY concrete visible subjects, setting, lighting, and camera framing — never write titles, slogans, years, or abstract concepts.',
-  '3. Focus primarily on the literal subject in the Title (and Motivation note if provided). Ignore the Category if it does not match the Title.',
-  '4. Aesthetic: modern editorial photography, warm natural daylight, muted earthy tones, medium-format film look, shallow depth of field.',
-  '5. Always end with: no text, no letters, no numbers, no logos.',
-  '6. Output ONLY one single-paragraph English prompt (35 to 60 words), nothing else.',
-  '',
-  'Example input: Title (pt-BR): Academia | Category: viagem',
-  'Example output: Editorial photograph of a sleek minimalist fitness gym interior with matte black dumbbells on a wooden rack, kettlebells, and warm morning sunlight streaming through tall industrial windows onto a clean training floor, medium-format film photography, warm earthy tones, shallow depth of field, no text, no letters, no numbers, no logos.',
+  '1. Make the subject IMMEDIATELY recognizable and aspirational. For travel destinations (e.g. Coreia do Sul, Japão, Paris, Patagônia, Itália), ALWAYS depict iconic landmarks, recognizable architecture, scenic streets, or signature landscapes of that exact place — NEVER a generic empty room or plain interior.',
+  '2. Translate Brazilian Portuguese everyday meanings accurately: "Academia" = modern fitness gym with weights, dumbbells, and training equipment (never a university or classical temple); "Reserva de emergência" = calm sunlit coastal horizon or peaceful modern terrace symbolizing financial peace of mind (never a medical first-aid kit); "Casa" = dream modern house architecture with garden; "Carro" = sleek modern car on a scenic road; "Moto" = motorcycle on a scenic highway; "Casamento" = romantic outdoor wedding celebration; "Setup" = clean modern desk workstation with monitor.',
+  '3. Prioritize the literal subject in Title and Motivation. Ignore Category if it contradicts Title. Do not invent random foreign cities if the user did not name a place.',
+  '4. Describe rich, concrete, realistic visual details: authentic real-world setting, main subject, natural golden-hour or crisp daylight, cinematic depth of field, photorealistic magazine photography (Condé Nast Traveler / Architectural Digest / Kinfolk quality). Never invent surreal mashups (like houseboats on small streams).',
+  '5. NEVER default to an empty room, blank wall, or generic table unless the user explicitly asked for interior minimalism.',
+  '6. Start directly with the visual scene — never add a title, heading, quote, or prefix.',
+  '7. Always end with: photorealistic, high detail, no text, no letters, no numbers, no logos, no watermarks.',
+  '8. Output ONLY a single English paragraph (45 to 70 words), nothing else.',
 ].join('\n');
 
 function sanitizePromptSegment(value: string, maxLen: number): string {
@@ -142,7 +143,10 @@ export async function enrichGoalCoverPromptWithCloudflare(options: {
       return fallback;
     }
 
-    const cleaned = raw.replace(/^["']|["']$/g, '').slice(0, 600);
+    const cleaned = raw
+      .replace(/^["'][^"']{2,60}["']\s*[-:—]\s*/, '')
+      .replace(/^["']|["']$/g, '')
+      .slice(0, 600);
     if (!/no text/i.test(cleaned)) {
       return `${cleaned} Strictly no text, no letters, no numbers, no logos.`;
     }
@@ -208,40 +212,78 @@ export type FetchLike = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+export type CloudflareRequestSpec =
+  | { kind: 'json'; body: Record<string, unknown> }
+  | { kind: 'multipart'; fields: Record<string, string> };
+
 /**
  * Builds the model-specific request payload matching Cloudflare Workers AI's
- * strict JSON schemas (`additionalProperties: false`).
+ * official input schemas:
  *
- * - `@cf/black-forest-labs/flux-1-schnell`: accepts only `{ prompt, steps }`
- *   (no `width`, `height`, or `num_steps`; client crops cleanly to 4:3 WebP).
- * - Stable Diffusion / DreamShaper models: accept `{ prompt, width, height }`.
- * - Other custom models: minimal `{ prompt }` to avoid schema rejection.
+ * - `@cf/leonardo/lucid-origin`: JSON `{ prompt, width: 1024, height: 768, guidance: 5, steps: 20 }`
+ * - `@cf/black-forest-labs/flux-2-*`: multipart/form-data `{ prompt, width, height, steps }`
+ * - `@cf/black-forest-labs/flux-1-schnell`: JSON `{ prompt, steps: 8 }` (`additionalProperties: false`)
+ * - Phoenix / Stable Diffusion / DreamShaper: JSON `{ prompt, width, height }`
+ * - Other custom models: minimal JSON `{ prompt }`
  */
-export function buildCloudflareModelPayload(
+export function buildCloudflareModelRequest(
   model: string,
   prompt: string,
-): Record<string, unknown> {
+): CloudflareRequestSpec {
   const lower = model.toLowerCase();
+  if (lower.includes('lucid-origin')) {
+    return {
+      kind: 'json',
+      body: {
+        prompt,
+        width: GOAL_COVER_WIDTH,
+        height: GOAL_COVER_HEIGHT,
+        guidance: DEFAULT_LUCID_GUIDANCE,
+        steps: DEFAULT_LUCID_STEPS,
+      },
+    };
+  }
+  if (lower.includes('flux-2-')) {
+    return {
+      kind: 'multipart',
+      fields: {
+        prompt,
+        width: String(GOAL_COVER_WIDTH),
+        height: String(GOAL_COVER_HEIGHT),
+        steps: lower.includes('dev') ? '20' : '4',
+      },
+    };
+  }
   if (lower.includes('flux-1-schnell')) {
     return {
-      prompt,
-      steps: DEFAULT_FLUX_STEPS,
+      kind: 'json',
+      body: {
+        prompt,
+        steps: DEFAULT_FLUX_STEPS,
+      },
     };
   }
-  if (lower.includes('stable-diffusion') || lower.includes('dreamshaper')) {
+  if (
+    lower.includes('phoenix') ||
+    lower.includes('stable-diffusion') ||
+    lower.includes('dreamshaper')
+  ) {
     return {
-      prompt,
-      width: GOAL_COVER_WIDTH,
-      height: GOAL_COVER_HEIGHT,
+      kind: 'json',
+      body: {
+        prompt,
+        width: GOAL_COVER_WIDTH,
+        height: GOAL_COVER_HEIGHT,
+      },
     };
   }
-  return { prompt };
+  return { kind: 'json', body: { prompt } };
 }
 
 /**
  * Calls the Cloudflare Workers AI REST API to generate an editorial goal cover.
- * Supports both JSON `{ result: { image: "<base64>" } }` (FLUX models) and
- * raw binary image responses (Stable Diffusion models).
+ * Supports JSON payloads (Lucid Origin, FLUX.1 Schnell, SDXL), multipart/form-data
+ * (FLUX.2 Klein/Dev), and both JSON base64 or raw binary image responses.
  */
 export async function generateCoverWithCloudflare(options: {
   prompt: string;
@@ -253,17 +295,29 @@ export async function generateCoverWithCloudflare(options: {
     config.accountId,
   )}/ai/run/${config.model}`;
 
-  const bodyPayload = buildCloudflareModelPayload(config.model, prompt);
+  const spec = buildCloudflareModelRequest(config.model, prompt);
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.apiToken}`,
+  };
+  let body: string | FormData;
+
+  if (spec.kind === 'multipart') {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(spec.fields)) {
+      form.append(key, value);
+    }
+    body = form;
+  } else {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(spec.body);
+  }
 
   let response: Response;
   try {
     response = await fetchImpl(endpoint, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.apiToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(bodyPayload),
+      headers,
+      body,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
