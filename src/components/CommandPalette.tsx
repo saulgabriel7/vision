@@ -20,11 +20,11 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useDialogBehavior } from '../hooks/useDialogBehavior';
-import { formatGoalIndex } from '../utils';
+import { formatGoalIndex, getCategoryOption, isMonetaryGoal, resolveGoalType } from '../utils';
 import { useApp } from './AppContext';
 import { useData } from './DataContext';
 
-type CommandGroup = 'Navegação' | 'Ações rápidas' | 'Metas 2027' | 'Aporte rápido';
+type CommandGroup = 'Navegação' | 'Ações rápidas' | 'Metas' | 'Aporte rápido';
 
 interface CommandItem {
   id: string;
@@ -97,7 +97,7 @@ function CommandPaletteDialog({ onClose }: { onClose: () => void }) {
         group: 'Navegação',
         title: 'Ir para Ritmo',
         meta: '03 / 04',
-        keywords: 'ritmo linha tempo projecao prazo 2027',
+        keywords: 'ritmo linha tempo projecao prazo ano',
         icon: Activity,
         run: () => setActiveTab('ritmo'),
       },
@@ -113,7 +113,7 @@ function CommandPaletteDialog({ onClose }: { onClose: () => void }) {
       {
         id: 'act-new-goal',
         group: 'Ações rápidas',
-        title: 'Criar nova meta de 2027',
+        title: 'Criar nova meta',
         keywords: 'nova meta criar adicionar objetivo board',
         icon: Plus,
         run: () => triggerBoardAction({ type: 'create-goal' }),
@@ -145,23 +145,25 @@ function CommandPaletteDialog({ onClose }: { onClose: () => void }) {
 
     const goalOpenItems: CommandItem[] = activeGoals.map((goal, index) => ({
       id: `goal-open-${goal.id}`,
-      group: 'Metas 2027',
+      group: 'Metas',
       title: goal.title,
       meta: formatGoalIndex(index + 1, goal),
-      keywords: `${goal.title} ${goal.category} ${goal.subtitle ?? ''} abrir meta detalhe`,
+      keywords: `${goal.title} ${goal.category} ${getCategoryOption(goal.category).label} ${resolveGoalType(goal)} ${goal.unitLabel ?? ''} ${goal.subtitle ?? ''} abrir meta detalhe`,
       icon: ArrowUpRight,
       run: () => triggerBoardAction({ type: 'open-goal', goalId: goal.id }),
     }));
 
-    const goalAporteItems: CommandItem[] = activeGoals.map((goal) => ({
-      id: `goal-aporte-${goal.id}`,
-      group: 'Aporte rápido',
-      title: `Aportar em ${goal.title}`,
-      meta: '+ Aportar',
-      keywords: `aportar aporte investir guardar deposito ${goal.title} ${goal.category}`,
-      icon: Plus,
-      run: () => triggerBoardAction({ type: 'quick-aporte', goalId: goal.id }),
-    }));
+    const goalAporteItems: CommandItem[] = activeGoals
+      .filter(isMonetaryGoal)
+      .map((goal) => ({
+        id: `goal-aporte-${goal.id}`,
+        group: 'Aporte rápido',
+        title: `Aportar em ${goal.title}`,
+        meta: '+ Aportar',
+        keywords: `aportar aporte investir guardar deposito ${goal.title} ${goal.category} ${getCategoryOption(goal.category).label}`,
+        icon: Plus,
+        run: () => triggerBoardAction({ type: 'quick-aporte', goalId: goal.id }),
+      }));
 
     return [...base, ...goalOpenItems, ...goalAporteItems];
   }, [activeGoals, theme, privacyMode, setActiveTab, triggerBoardAction, toggleTheme, togglePrivacyMode]);

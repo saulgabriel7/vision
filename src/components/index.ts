@@ -4,5 +4,7 @@ export * from './AuthContext';
 export * from './BrandMark';
 export * from './CommandPalette';
 export * from './DataContext';
+export * from './HorizonBackdrop';
 export * from './PlaceholderFrame';
+export * from './SunriseTransition';
 export * from './Toast';

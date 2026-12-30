@@ -1,3 +1,4 @@
+export * from './coverGenerationService';
 export * from './goalsService';
 export * from './mappers';
 export * from './realtimeService';

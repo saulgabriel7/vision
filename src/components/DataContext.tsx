@@ -18,6 +18,7 @@ import {
 } from 'react';
 import {
   clearSignedCoverUrlCache,
+  coverGenerationService,
   goalsService,
   invalidateSignedCoverUrl,
   storageService,
@@ -29,7 +30,9 @@ import type {
   Cents,
   FinancialTransaction,
   GoalCategory,
+  GoalChecklistItem,
   GoalPriority,
+  GoalType,
   StoredImageMimeType,
   TransactionType,
   VisionGoal,
@@ -40,15 +43,24 @@ import {
   closingDateForMonth,
   getPlanningReferenceMonth,
   isISODate,
+  isMonetaryGoal,
+  resolveGoalType,
 } from '../utils';
 import { useAuth } from './AuthContext';
+import { useToast } from './Toast';
 
 export interface GoalInput {
   title: string;
   subtitle?: string;
+  goalType: GoalType;
   category: GoalCategory;
   targetCents: Cents;
   currentCents: Cents;
+  targetCount: number;
+  currentCount: number;
+  unitLabel?: string;
+  completedAt?: string | null;
+  checklistItems: GoalChecklistItem[];
   targetDate: YearMonth;
   plannedMonthlyCents?: Cents;
   priority: GoalPriority;
@@ -93,9 +105,13 @@ interface DataContextValue {
   referenceMonth: YearMonth;
   syncStatus: SyncStatus;
   lastSyncedAt: string | null;
+  generatingCoverGoalIds: ReadonlySet<string>;
   createGoal: (input: GoalInput, cover: CoverImageInput | null) => Promise<VisionGoal>;
   updateGoal: (id: string, input: GoalInput, cover: CoverChange) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
+  incrementGoalCount: (id: string, delta: number) => Promise<void>;
+  toggleGoalCompleted: (id: string) => Promise<void>;
+  toggleChecklistItem: (goalId: string, itemId: string) => Promise<void>;
   addTransactions: (inputs: TransactionInput[]) => Promise<FinancialTransaction[]>;
   deleteTransaction: (id: string) => Promise<void>;
   distributeSurplus: (month: YearMonth, allocations: SurplusAllocation[]) => Promise<void>;
@@ -136,13 +152,17 @@ function newGoalUuid(): string {
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
+  const { notify } = useToast();
   const [goals, setGoals] = useState<VisionGoal[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [generatingCoverGoalIds, setGeneratingCoverGoalIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const referenceMonth = useMemo(() => getPlanningReferenceMonth(), []);
 
   const reload = useCallback(async () => {
@@ -219,6 +239,60 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [reload],
   );
 
+  const autoGenerateCoverForGoal = useCallback(
+    async (
+      goalId: string,
+      userId: string,
+      accessToken: string,
+      input: Pick<GoalInput, 'title' | 'category' | 'why'>,
+    ) => {
+      setGeneratingCoverGoalIds((prev) => {
+        const next = new Set(prev);
+        next.add(goalId);
+        return next;
+      });
+
+      let uploadedPath: string | null = null;
+      try {
+        const generated = await coverGenerationService.generateCoverBlob({
+          title: input.title,
+          category: input.category,
+          why: input.why,
+          accessToken,
+        });
+
+        uploadedPath = await storageService.uploadCompressedCoverBlob(
+          userId,
+          goalId,
+          generated.blob,
+          generated.mimeType,
+        );
+        invalidateSignedCoverUrl(uploadedPath);
+
+        await goalsService.update(goalId, {
+          coverImagePath: uploadedPath,
+        });
+        await reload();
+        notify(`Capa gerada automaticamente para "${input.title.trim()}".`);
+      } catch (err) {
+        if (uploadedPath) {
+          void storageService.removeGoalCover(uploadedPath).catch(() => undefined);
+        }
+        const detail =
+          err instanceof Error ? err.message : 'Falha na geração automática da capa.';
+        notify(`Meta salva sem capa automática: ${detail}`, 'danger');
+      } finally {
+        setGeneratingCoverGoalIds((prev) => {
+          if (!prev.has(goalId)) return prev;
+          const next = new Set(prev);
+          next.delete(goalId);
+          return next;
+        });
+      }
+    },
+    [reload, notify],
+  );
+
   const createGoal = useCallback(
     async (input: GoalInput, cover: CoverImageInput | null) => {
       if (!user) {
@@ -238,19 +312,36 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
 
       try {
+        const isFinancial = input.goalType === 'financeiro';
         const created = await goalsService.create({
           id,
           userId: user.id,
           title: input.title,
+          goalType: input.goalType,
           category: input.category,
           priority: input.priority,
-          targetCents: input.targetCents,
-          currentCents: input.currentCents,
+          targetCents: isFinancial ? input.targetCents : 0,
+          currentCents: isFinancial ? input.currentCents : 0,
+          targetCount: Math.max(1, Math.trunc(input.targetCount || 1)),
+          currentCount: Math.max(0, Math.trunc(input.currentCount || 0)),
+          unitLabel: input.unitLabel?.trim() || null,
+          completedAt: input.completedAt ?? null,
+          checklistItems: input.checklistItems ?? [],
           targetDate: input.targetDate,
           coverImagePath,
           motivationNote: input.why ?? null,
         });
         await reload();
+
+        // Automatic Cloudflare Workers AI cover generation when created without manual cover
+        if (!cover && session?.access_token) {
+          void autoGenerateCoverForGoal(created.id, user.id, session.access_token, {
+            title: input.title,
+            category: input.category,
+            why: input.why,
+          });
+        }
+
         return created;
       } catch (err) {
         if (coverImagePath) {
@@ -259,7 +350,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [user, reload],
+    [user, session?.access_token, reload, autoGenerateCoverForGoal],
   );
 
   const updateGoal = useCallback(
@@ -286,11 +377,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
         nextCoverPath = null;
       }
 
+      const isFinancial = input.goalType === 'financeiro';
+      const targetCents = isFinancial ? input.targetCents : 0;
+
       await goalsService.update(id, {
         title: input.title,
+        goalType: input.goalType,
         category: input.category,
         priority: input.priority,
-        targetCents: input.targetCents,
+        targetCents,
+        targetCount: Math.max(1, Math.trunc(input.targetCount || 1)),
+        currentCount: Math.max(0, Math.trunc(input.currentCount || 0)),
+        unitLabel: input.unitLabel?.trim() || null,
+        completedAt: input.completedAt ?? null,
+        checklistItems: input.checklistItems ?? [],
         targetDate: input.targetDate,
         coverImagePath: nextCoverPath,
         motivationNote: input.why ?? null,
@@ -309,6 +409,135 @@ export function DataProvider({ children }: { children: ReactNode }) {
         void storageService.removeGoalCover(existing.imageId).catch(() => undefined);
       }
       await reload();
+    },
+    [goals, reload],
+  );
+
+  const incrementGoalCount = useCallback(
+    async (id: string, delta: number) => {
+      const existing = goals.find((g) => g.id === id);
+      if (!existing || resolveGoalType(existing) !== 'contador') return;
+
+      const prevGoals = goals;
+      const targetCount = Math.max(1, Math.trunc(existing.targetCount || 1));
+      const nextCount = Math.max(0, Math.trunc(existing.currentCount || 0) + Math.trunc(delta));
+      const nextCompletedAt =
+        nextCount >= targetCount ? (existing.completedAt ?? new Date().toISOString()) : null;
+
+      // Optimistic update
+      setGoals((current) =>
+        current.map((goal) =>
+          goal.id === id
+            ? {
+                ...goal,
+                currentCount: nextCount,
+                completedAt: nextCompletedAt ?? undefined,
+              }
+            : goal,
+        ),
+      );
+
+      try {
+        await goalsService.update(id, {
+          currentCount: nextCount,
+          completedAt: nextCompletedAt,
+        });
+        await reload();
+      } catch (err) {
+        setGoals(prevGoals);
+        throw err;
+      }
+    },
+    [goals, reload],
+  );
+
+  const toggleGoalCompleted = useCallback(
+    async (id: string) => {
+      const existing = goals.find((g) => g.id === id);
+      if (!existing) return;
+
+      const type = resolveGoalType(existing);
+      if (type === 'financeiro' && existing.targetCents > 0) return;
+
+      const prevGoals = goals;
+      const nowIso = new Date().toISOString();
+
+      let nextChecklist = existing.checklistItems;
+      let nextCompletedAt: string | null;
+
+      if (type === 'marco' && existing.checklistItems.length > 0) {
+        const allDone = existing.checklistItems.every((item) => item.done);
+        nextChecklist = existing.checklistItems.map((item) => ({
+          ...item,
+          done: !allDone,
+        }));
+        nextCompletedAt = allDone ? null : nowIso;
+      } else {
+        nextCompletedAt = existing.completedAt ? null : nowIso;
+      }
+
+      setGoals((current) =>
+        current.map((goal) =>
+          goal.id === id
+            ? {
+                ...goal,
+                checklistItems: nextChecklist,
+                completedAt: nextCompletedAt ?? undefined,
+              }
+            : goal,
+        ),
+      );
+
+      try {
+        await goalsService.update(id, {
+          checklistItems: nextChecklist,
+          completedAt: nextCompletedAt,
+        });
+        await reload();
+      } catch (err) {
+        setGoals(prevGoals);
+        throw err;
+      }
+    },
+    [goals, reload],
+  );
+
+  const toggleChecklistItem = useCallback(
+    async (goalId: string, itemId: string) => {
+      const existing = goals.find((g) => g.id === goalId);
+      if (!existing || resolveGoalType(existing) !== 'marco') return;
+
+      const prevGoals = goals;
+      const nextChecklist = existing.checklistItems.map((item) =>
+        item.id === itemId ? { ...item, done: !item.done } : item,
+      );
+      const allDone = nextChecklist.length > 0 && nextChecklist.every((item) => item.done);
+      const nextCompletedAt = allDone
+        ? (existing.completedAt ?? new Date().toISOString())
+        : null;
+
+      setGoals((current) =>
+        current.map((goal) =>
+          goal.id === goalId
+            ? {
+                ...goal,
+                checklistItems: nextChecklist,
+                completedAt: nextCompletedAt ?? undefined,
+              }
+            : goal,
+        ),
+      );
+
+      try {
+        await goalsService.update(goalId, {
+          checklistItems: nextChecklist,
+          completedAt: nextCompletedAt,
+        });
+        await reload();
+      } catch (err) {
+        setGoals(prevGoals);
+        throw err;
+      }
     },
     [goals, reload],
   );
@@ -417,7 +646,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const distributeSurplus = useCallback(
     async (month: YearMonth, allocations: SurplusAllocation[]) => {
-      const valid = allocations.filter((a) => a.amountCents > 0);
+      const monetaryIds = new Set(goals.filter(isMonetaryGoal).map((g) => g.id));
+      const valid = allocations.filter(
+        (a) => a.amountCents > 0 && monetaryIds.has(a.goalId),
+      );
       if (valid.length === 0) return;
       const date = closingDateForMonth(month);
       const titles = new Map(goals.map((g) => [g.id, g.title]));
@@ -483,9 +715,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       referenceMonth,
       syncStatus,
       lastSyncedAt,
+      generatingCoverGoalIds,
       createGoal,
       updateGoal,
       deleteGoal,
+      incrementGoalCount,
+      toggleGoalCompleted,
+      toggleChecklistItem,
       addTransactions,
       deleteTransaction,
       distributeSurplus,
@@ -501,9 +737,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       referenceMonth,
       syncStatus,
       lastSyncedAt,
+      generatingCoverGoalIds,
       createGoal,
       updateGoal,
       deleteGoal,
+      incrementGoalCount,
+      toggleGoalCompleted,
+      toggleChecklistItem,
       addTransactions,
       deleteTransaction,
       distributeSurplus,

@@ -11,6 +11,7 @@ import {
   calculateGoalMetrics,
   formatMonthLong,
   formatMonthYear,
+  isMonetaryGoal,
 } from '../../utils';
 import { useData } from '../DataContext';
 import { useToast } from '../Toast';
@@ -30,7 +31,7 @@ export function DistributeModal({ month, availableCents, onClose }: DistributeMo
   const eligible = useMemo(
     () =>
       goals
-        .filter((g) => !g.archived && g.currentCents < g.targetCents)
+        .filter((g) => !g.archived && isMonetaryGoal(g) && g.currentCents < g.targetCents)
         .map((goal) => ({
           goal,
           remaining: goal.targetCents - goal.currentCents,

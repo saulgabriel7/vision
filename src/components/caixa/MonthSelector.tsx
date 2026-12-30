@@ -1,10 +1,11 @@
 /**
- * Vision — Caixa: month selector (Jan .. Dez 2027)
+ * Vision — Caixa: month selector (Jan .. Dez) with cross-year navigation
  * Author: saulgabriel
  */
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { MonthlyCashflow2027, YearMonth } from '../../types';
+import { addMonths, parseYearMonth } from '../../utils';
 import { iconButton } from '../ui';
 
 interface MonthSelectorProps {
@@ -14,25 +15,24 @@ interface MonthSelectorProps {
 }
 
 export function MonthSelector({ months, value, onChange }: MonthSelectorProps) {
-  const index = months.findIndex((m) => m.month === value);
-  const previous = months[index - 1];
-  const next = months[index + 1];
+  const { year } = parseYearMonth(value);
+  const previousMonth = addMonths(value, -1);
+  const nextMonth = addMonths(value, 1);
 
   return (
     <div className="flex items-center gap-2">
       <button
         type="button"
-        onClick={() => previous && onChange(previous.month)}
-        disabled={!previous}
+        onClick={() => onChange(previousMonth)}
         aria-label="Mês anterior"
-        className={`${iconButton} disabled:opacity-30`}
+        className={iconButton}
       >
         <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
       </button>
 
       <div
         role="tablist"
-        aria-label="Competência de 2027"
+        aria-label={`Competência de ${year}`}
         className="grid flex-1 grid-cols-6 overflow-hidden rounded-[6px] border border-border bg-border sm:grid-cols-12"
         style={{ gap: '1px' }}
       >
@@ -44,7 +44,7 @@ export function MonthSelector({ months, value, onChange }: MonthSelectorProps) {
               type="button"
               role="tab"
               aria-selected={active}
-              aria-label={`${month.fullLabel} de 2027`}
+              aria-label={`${month.fullLabel} de ${year}`}
               onClick={() => onChange(month.month)}
               className={`relative flex h-10 items-center justify-center font-mono text-xs tabular-nums transition-colors ${
                 active
@@ -69,10 +69,9 @@ export function MonthSelector({ months, value, onChange }: MonthSelectorProps) {
 
       <button
         type="button"
-        onClick={() => next && onChange(next.month)}
-        disabled={!next}
+        onClick={() => onChange(nextMonth)}
         aria-label="Próximo mês"
-        className={`${iconButton} disabled:opacity-30`}
+        className={iconButton}
       >
         <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
       </button>

@@ -33,17 +33,17 @@ export function EmptyBoard({ onCreate, onLoadDemo, busy }: EmptyBoardProps) {
 
       <div className="relative mx-auto max-w-xl text-center">
         <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-text-muted tabular-nums">
-          00 metas · Vision 2027
+          00 metas · Vision
         </div>
         <h2 className="mt-3 font-serif text-[34px] leading-[1.08] tracking-tight text-text-hero sm:mt-4 sm:text-5xl">
           Um ano inteiro, desenhado com intenção.
         </h2>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-text-muted sm:mt-4 sm:text-[15px]">
-          Defina sua primeira conquista do ciclo ou carregue exemplos para explorar o painel.
+          Cadastre sua primeira meta do ano ou carregue exemplos para explorar o painel.
         </p>
         <div className="mt-6 flex flex-col items-center gap-3 sm:mt-9">
           <button type="button" onClick={onCreate} className={buttonClass('primary')}>
-            Criar minha primeira meta de 2027
+            Criar minha primeira meta
           </button>
           <button
             type="button"

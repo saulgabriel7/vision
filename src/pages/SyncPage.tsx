@@ -110,7 +110,7 @@ export function SyncPage() {
         indexLabel="04 / 04"
         sectionCode="SYNC"
         title="Sincronização & Conta"
-        subtitle="Persistência em tempo real via Supabase (PostgreSQL + RLS + Storage privado goal-covers) sincronizando iPhone, iPad e Mac automaticamente."
+        subtitle="Sincronização em tempo real via Supabase para manter suas metas e lançamentos atualizados em todos os seus dispositivos."
       />
 
       {/* Live Status Strip */}
@@ -240,7 +240,7 @@ export function SyncPage() {
                 <code className="rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-xs text-text-hero">
                   {SNAPSHOT_FILENAME}
                 </code>{' '}
-                com todas as metas e lançamentos sincronizados, pronta para arquivar no iCloud Drive.
+                com todas as metas e lançamentos sincronizados, pronta para guardar onde preferir.
               </p>
             </div>
 

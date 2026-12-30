@@ -6,7 +6,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import type { TransactionType, VisionGoal, YearMonth } from '../../types';
 import {
-  DEFAULT_END_MONTH,
   TRANSACTION_TYPE_OPTIONS,
   addMonths,
   dateInMonth,
@@ -14,9 +13,11 @@ import {
   defaultDateForMonth,
   formatMonthShort,
   getTransactionTypeMeta,
+  getYearEndMonth,
   isISODate,
   monthDiff,
   monthOfDate,
+  parseYearMonth,
 } from '../../utils';
 import { useData, type TransactionInput } from '../DataContext';
 import { useToast } from '../Toast';
@@ -87,18 +88,16 @@ export function TransactionForm({ month, goals }: TransactionFormProps) {
     amount: draft.amountCents > 0 ? null : 'Informe um valor maior que zero.',
     description: isAporte || draft.description.trim() ? null : 'Descreva o lançamento.',
     goal: !isAporte || draft.goalId ? null : 'Escolha a meta que recebe o aporte.',
-    date: !isISODate(draft.date)
-      ? 'Informe uma data válida.'
-      : draft.date.startsWith('2027-')
-        ? null
-        : 'Use uma data de 2027.',
+    date: !isISODate(draft.date) ? 'Informe uma data válida.' : null,
   };
   const hasErrors = Object.values(errors).some(Boolean);
 
   const entryMonth = isISODate(draft.date) ? monthOfDate(draft.date) : month;
+  const entryYear = parseYearMonth(entryMonth).year;
+  const entryYearEnd = getYearEndMonth(entryYear);
   const replicateCount =
     canReplicate && draft.replicate && isISODate(draft.date)
-      ? Math.max(0, monthDiff(entryMonth, DEFAULT_END_MONTH))
+      ? Math.max(0, monthDiff(entryMonth, entryYearEnd))
       : 0;
 
   const handleSubmit = async (event: FormEvent) => {
@@ -130,7 +129,7 @@ export function TransactionForm({ month, goals }: TransactionFormProps) {
       await addTransactions(inputs);
       notify(
         inputs.length > 1
-          ? `${inputs.length} lançamentos criados até Dez 2027.`
+          ? `${inputs.length} lançamentos criados até Dez ${entryYear}.`
           : entryMonth !== month
             ? `Lançado em ${formatMonthShort(entryMonth)}.`
             : 'Lançamento registrado.',
@@ -279,7 +278,7 @@ export function TransactionForm({ month, goals }: TransactionFormProps) {
               className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
             />
             <span className="text-sm text-text-hero">
-              Repetir mensalmente até Dez 2027
+              Repetir mensalmente até Dez {entryYear}
               <span className="mt-0.5 block font-mono text-[11px] text-text-muted tabular-nums">
                 {draft.replicate
                   ? `${replicateCount + 1} lançamentos no total`

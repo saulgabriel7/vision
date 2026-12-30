@@ -18,10 +18,19 @@ export function MonthYearSelect({
   idPrefix,
   value,
   onChange,
-  years = [2027, 2028, 2029, 2030],
+  years,
 }: MonthYearSelectProps) {
   const { year, month } = parseYearMonth(value);
-  const yearOptions = Array.from(new Set([...years, year])).sort((a, b) => a - b);
+  const currentYear = new Date().getFullYear();
+  const defaultYears = [
+    currentYear - 1,
+    currentYear,
+    currentYear + 1,
+    currentYear + 2,
+    currentYear + 3,
+    currentYear + 4,
+  ];
+  const yearOptions = Array.from(new Set([...(years ?? defaultYears), year])).sort((a, b) => a - b);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_104px] gap-2">

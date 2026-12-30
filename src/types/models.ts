@@ -18,6 +18,14 @@ export type ThemeMode = 'light' | 'dark';
 
 export type NavTabId = 'board' | 'caixa' | 'ritmo' | 'sync';
 
+export type GoalType = 'financeiro' | 'contador' | 'marco';
+
+export interface GoalChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
 export type GoalCategory =
   | 'patrimonio'
   | 'reserva'
@@ -26,6 +34,10 @@ export type GoalCategory =
   | 'educacao'
   | 'mobilidade'
   | 'experiencia'
+  | 'saude'
+  | 'espiritualidade'
+  | 'negocios'
+  | 'wishlist'
   | 'outro';
 
 export type GoalPriority = 'alta' | 'media' | 'baixa';
@@ -51,11 +63,23 @@ export interface VisionGoal {
   id: string;
   title: string;
   subtitle?: string;
+  /** Tracking mode: financial (R$), numeric counter, or qualitative milestone/checklist. */
+  goalType: GoalType;
   category: GoalCategory;
-  /** Target amount in integer cents (>= 0). */
+  /** Target amount in integer cents (>= 0). Zero allowed for non-financial goals and wishlist without price. */
   targetCents: Cents;
   /** Accumulated amount in integer cents (>= 0). */
   currentCents: Cents;
+  /** Numeric target for `contador` goals (>= 1). */
+  targetCount: number;
+  /** Current count for `contador` goals (>= 0). */
+  currentCount: number;
+  /** Optional unit label for `contador` goals (e.g. "corridas", "livros"). */
+  unitLabel?: string;
+  /** Completion timestamp for binary `marco` goals or wishlist items without price. */
+  completedAt?: ISODateString;
+  /** Optional sub-steps for `marco` goals. */
+  checklistItems: GoalChecklistItem[];
   /** Start month of the goal horizon (YYYY-MM), defaults to 2027-01. */
   startDate: YearMonth;
   /** Target completion month (YYYY-MM), e.g. 2027-12. */
@@ -165,6 +189,8 @@ export interface GoalMetrics {
 export interface ConsolidatedProgress2027 {
   totalGoals: number;
   activeGoals: number;
+  financialGoals: number;
+  nonFinancialGoals: number;
   completedGoals: number;
   onTrackGoals: number;
   accelerateGoals: number;
