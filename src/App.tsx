@@ -112,17 +112,18 @@ function AuthenticatedGate() {
                   onContinue={handleContinueFromSunrise}
                 />
               ) : (
-                <motion.div
-                  key="app-shell"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, ease: EASE }}
-                >
-                  <AppShell>
-                    <ActiveScreen />
-                  </AppShell>
+                <div key="app-shell">
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.35, ease: EASE }}
+                  >
+                    <AppShell>
+                      <ActiveScreen />
+                    </AppShell>
+                  </motion.div>
                   <CommandPalette />
-                </motion.div>
+                </div>
               )}
             </AnimatePresence>
           </DataProvider>

@@ -110,6 +110,7 @@ export function HorizonBackdrop({ mode }: { mode: HorizonBackdropMode }) {
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let rafId: number | null = null;
+    let orientationTimer: number | null = null;
     let lastTime = performance.now();
 
     const resize = () => {
@@ -321,6 +322,14 @@ export function HorizonBackdrop({ mode }: { mode: HorizonBackdropMode }) {
       }
     };
 
+    const handleOrientationChange = () => {
+      if (orientationTimer !== null) window.clearTimeout(orientationTimer);
+      orientationTimer = window.setTimeout(() => {
+        orientationTimer = null;
+        handleResize();
+      }, 120);
+    };
+
     const handleMotionChange = (event: MediaQueryListEvent) => {
       reducedMotion = event.matches;
       if (reducedMotion) {
@@ -350,6 +359,8 @@ export function HorizonBackdrop({ mode }: { mode: HorizonBackdropMode }) {
     }
 
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleOrientationChange);
+    window.visualViewport?.addEventListener('resize', handleResize);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     document.addEventListener('pointerleave', handlePointerLeave);
     motionQuery.addEventListener('change', handleMotionChange);
@@ -357,7 +368,10 @@ export function HorizonBackdrop({ mode }: { mode: HorizonBackdropMode }) {
     return () => {
       redrawRef.current = null;
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (orientationTimer !== null) window.clearTimeout(orientationTimer);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      window.visualViewport?.removeEventListener('resize', handleResize);
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerleave', handlePointerLeave);
       motionQuery.removeEventListener('change', handleMotionChange);
@@ -392,31 +406,51 @@ export function HorizonBackdrop({ mode }: { mode: HorizonBackdropMode }) {
 
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
-      {/* Four discrete architectural registration marks (desktop >= 860px) */}
-      <span
-        className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
-        style={{ position: 'absolute', top: '20px', left: '24px' }}
-      >
-        +
-      </span>
-      <span
-        className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
-        style={{ position: 'absolute', top: '20px', right: '24px' }}
-      >
-        +
-      </span>
-      <span
-        className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
-        style={{ position: 'absolute', bottom: '20px', left: '24px' }}
-      >
-        +
-      </span>
-      <span
-        className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
-        style={{ position: 'absolute', bottom: '20px', right: '24px' }}
-      >
-        +
-      </span>
+      {/* Four discrete architectural registration marks on entry/sunrise views (hidden in app mode to avoid iPad bezel & header overlap) */}
+      {mode !== 'app' && (
+        <>
+          <span
+            className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
+            style={{
+              position: 'absolute',
+              top: 'max(20px, calc(env(safe-area-inset-top) + 14px))',
+              left: 'max(24px, calc(env(safe-area-inset-left) + 18px))',
+            }}
+          >
+            +
+          </span>
+          <span
+            className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
+            style={{
+              position: 'absolute',
+              top: 'max(20px, calc(env(safe-area-inset-top) + 14px))',
+              right: 'max(24px, calc(env(safe-area-inset-right) + 18px))',
+            }}
+          >
+            +
+          </span>
+          <span
+            className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
+            style={{
+              position: 'absolute',
+              bottom: 'max(20px, calc(env(safe-area-inset-bottom) + 14px))',
+              left: 'max(24px, calc(env(safe-area-inset-left) + 18px))',
+            }}
+          >
+            +
+          </span>
+          <span
+            className="hidden font-mono text-xs text-text-muted/45 min-[860px]:block"
+            style={{
+              position: 'absolute',
+              bottom: 'max(20px, calc(env(safe-area-inset-bottom) + 14px))',
+              right: 'max(24px, calc(env(safe-area-inset-right) + 18px))',
+            }}
+          >
+            +
+          </span>
+        </>
+      )}
     </div>
   );
 }

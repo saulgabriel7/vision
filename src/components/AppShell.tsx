@@ -7,7 +7,7 @@
  * - Mac / Desktop (>=1024px / lg+): Single editorial top header with integrated pill navigation + ⌘K + Theme + Privacy (no bottom bar competing with macOS Dock)
  */
 
-import type { ComponentType, ReactNode } from 'react';
+import { useEffect, type ComponentType, type ReactNode } from 'react';
 import {
   Activity,
   ArrowLeftRight,
@@ -51,14 +51,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     setActiveTab,
   } = useApp();
 
+  // Clear any residual scroll offset left by iPadOS/iOS virtual keyboard after login
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
   return (
     <div className="relative z-10 min-h-dvh bg-transparent text-text-hero">
       {/* ====================================================================
           TOP HEADER
+          - Fixed (not sticky) so iPadOS/iOS standalone PWA never detaches it
           - Mobile & Tablet (<lg): Brand + Theme + Privacy only
           - Desktop (lg+): Brand + Single Pill Nav + ⌘K + Theme + Privacy
          ==================================================================== */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/85 backdrop-blur-md pt-safe">
+      <header className="fixed inset-x-0 top-0 z-30 border-b border-border/80 bg-surface/90 backdrop-blur-md pt-safe">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:h-16 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-8">
           {/* Brand Identity */}
           <button
@@ -215,7 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* ====================================================================
           MAIN CONTENT VIEWPORT
          ==================================================================== */}
-      <main className="mx-auto max-w-6xl px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pb-32 sm:pt-8 lg:px-8 lg:pb-12 lg:pt-10">
+      <main className="mx-auto max-w-6xl px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[calc(3.5rem+env(safe-area-inset-top)+1.25rem)] sm:px-6 sm:pb-32 sm:pt-[calc(4rem+env(safe-area-inset-top)+2rem)] lg:px-8 lg:pb-12 lg:pt-[calc(4rem+env(safe-area-inset-top)+2.5rem)]">
         {children}
       </main>
 

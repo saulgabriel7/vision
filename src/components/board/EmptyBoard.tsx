@@ -13,7 +13,7 @@ interface EmptyBoardProps {
 
 export function EmptyBoard({ onCreate, onLoadDemo, busy }: EmptyBoardProps) {
   return (
-    <div className="relative overflow-hidden rounded-[8px] border border-border bg-surface px-5 py-10 sm:px-12 sm:py-20">
+    <div className="relative overflow-hidden rounded-[8px] border border-border bg-surface/90 px-5 py-10 backdrop-blur-[2px] sm:px-12 sm:py-14 lg:py-16">
       <svg
         aria-hidden="true"
         viewBox="0 0 800 400"

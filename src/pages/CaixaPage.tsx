@@ -165,7 +165,7 @@ export function CaixaPage() {
         <div className="order-2 lg:order-1">
           <TransactionList items={monthTransactions} goals={goals} monthLabel={monthLabel} />
         </div>
-        <div className="order-1 lg:sticky lg:top-20 lg:order-2">
+        <div className="order-1 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top)+1.5rem)] lg:order-2">
           <TransactionForm month={month} goals={monetaryGoals} />
         </div>
       </div>
