@@ -12,6 +12,7 @@ import {
   calculateAnnualRevenueSummary,
   calculateGoalMetrics,
 } from './finance';
+import { GOAL_TYPE_OPTIONS } from './labels';
 
 const ROOT_DIR = join(import.meta.dir, '..', '..');
 
@@ -45,7 +46,6 @@ function makeGoal(overrides: Partial<VisionGoal> = {}): VisionGoal {
     checklistItems: [],
     startDate: '2026-01',
     targetDate: '2026-10',
-    priority: 'alta',
     order: 0,
     archived: false,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -55,6 +55,38 @@ function makeGoal(overrides: Partial<VisionGoal> = {}): VisionGoal {
 }
 
 describe('Vision — Simplified UI & Design System Contracts', () => {
+  it('exposes the 3 simplified tracking formats in order: Simples, Com valor (R$), Por contagem', () => {
+    expect(GOAL_TYPE_OPTIONS).toEqual([
+      { value: 'marco', label: 'Simples', createLabel: 'Simples' },
+      { value: 'financeiro', label: 'Com valor', createLabel: 'Com valor (R$)' },
+      { value: 'contador', label: 'Por contagem', createLabel: 'Por contagem' },
+    ]);
+  });
+
+  it('configures 1-step goal creation with category-linked tracking, automatic cover + HTML reference, and no etapas/why/prazo', () => {
+    const drawerSource = readFileSync(
+      join(ROOT_DIR, 'src/components/board/GoalDrawer.tsx'),
+      'utf8',
+    );
+
+    expect(drawerSource).toContain('handleCategoryChange');
+    expect(drawerSource).toContain('Como acompanhar');
+    expect(drawerSource).toContain(
+      'Capa 4:3 e referência personalizada serão geradas automaticamente com IA ao salvar.',
+    );
+    expect(drawerSource).toContain('await createGoal(toInput(), null)');
+    expect(drawerSource).toContain('Referência personalizada');
+    expect(drawerSource).not.toContain('Etapas (opcional)');
+    expect(drawerSource).not.toContain('Por que essa meta importa');
+    expect(drawerSource).not.toContain('MonthYearSelect');
+    expect(drawerSource).not.toContain('Informe um valor alvo maior que zero');
+    expect(drawerSource).not.toContain('Passo 01 / 02');
+    // Edit mode retains full manual cover management
+    expect(drawerSource).toContain('Trocar capa');
+    expect(drawerSource).toContain('Regenerar com IA');
+    expect(drawerSource).toContain('Remover capa');
+  });
+
   it('renders CashSummary focused strictly on annual & monthly revenue with .privacy-value on BRL figures', () => {
     const txs: FinancialTransaction[] = [
       {
@@ -117,7 +149,7 @@ describe('Vision — Simplified UI & Design System Contracts', () => {
       </ToastProvider>,
     );
 
-    expect(html).toContain('03 · Faturamento');
+    expect(html).toContain('Acesso pessoal');
     expect(html).not.toContain('VITE_SUPABASE_URL');
     expect(html).not.toContain('supabase/schema.sql');
     expect(html).not.toContain('.env.local');
@@ -152,5 +184,8 @@ describe('Vision — Simplified UI & Design System Contracts', () => {
     expect(syncSource).not.toContain('Tabela:');
     expect(syncSource).not.toContain('Bucket:');
     expect(syncSource).not.toContain('visibilitychange');
+
+    const boardSource = readFileSync(join(ROOT_DIR, 'src/pages/BoardPage.tsx'), 'utf8');
+    expect(boardSource).not.toContain('Em foco agora');
   });
 });

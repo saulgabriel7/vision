@@ -9,7 +9,7 @@ import { createId } from './ids';
 
 type DemoSeed = Pick<
   VisionGoal,
-  'title' | 'category' | 'targetCents' | 'priority' | 'why'
+  'title' | 'category' | 'targetCents' | 'why'
 > & {
   targetOffsetMonths: number;
   endOfYear?: boolean;
@@ -21,7 +21,6 @@ const DEMO_SEEDS: readonly DemoSeed[] = [
     category: 'viagem',
     targetCents: 1_800_000,
     targetOffsetMonths: 6,
-    priority: 'media',
     why: 'Uma pausa planejada e paga à vista, para atravessar o ano com fôlego.',
   },
   {
@@ -30,7 +29,6 @@ const DEMO_SEEDS: readonly DemoSeed[] = [
     targetCents: 3_000_000,
     targetOffsetMonths: 11,
     endOfYear: true,
-    priority: 'alta',
     why: 'Meses de custo de vida protegidos, para decidir com calma e sem pressa.',
   },
   {
@@ -38,7 +36,6 @@ const DEMO_SEEDS: readonly DemoSeed[] = [
     category: 'educacao',
     targetCents: 960_000,
     targetOffsetMonths: 8,
-    priority: 'media',
     why: 'Investir em repertório para ampliar as escolhas no próximo ciclo.',
   },
 ];

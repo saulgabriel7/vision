@@ -19,7 +19,6 @@ function makeGoal(id: string, updatedAt: string, overrides: Partial<VisionGoal> 
     checklistItems: [],
     startDate: '2027-01',
     targetDate: '2027-12',
-    priority: 'alta',
     order: 0,
     archived: false,
     createdAt: '2027-01-01T00:00:00.000Z',

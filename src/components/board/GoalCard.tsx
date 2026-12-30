@@ -5,15 +5,14 @@
 
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useImageUrl } from '../../hooks/useImageUrl';
 import type { GoalMetrics, VisionGoal } from '../../types';
 import {
   formatGoalIndex,
   formatPercentPTBR,
-  getChecklistProgress,
   isGoalCompleted,
-  isWishlistNoPrice,
+  isZeroTargetFinancialGoal,
   resolveGoalType,
 } from '../../utils';
 import { useData } from '../DataContext';
@@ -27,7 +26,6 @@ interface GoalCardProps {
   onOpen: () => void;
   onAporte: () => void;
   onIncrementCount: () => Promise<void>;
-  onShiftDeadline: (deltaMonths: number) => Promise<void>;
   onToggleCompleted: () => Promise<void>;
 }
 
@@ -39,7 +37,6 @@ export function GoalCard({
   onOpen,
   onAporte,
   onIncrementCount,
-  onShiftDeadline,
   onToggleCompleted,
 }: GoalCardProps) {
   const { generatingCoverGoalIds } = useData();
@@ -48,9 +45,9 @@ export function GoalCard({
   const [actionBusy, setActionBusy] = useState(false);
 
   const goalType = resolveGoalType(goal);
-  const wishlistNoPrice = isWishlistNoPrice(goal);
+  const zeroTargetFinancial = isZeroTargetFinancialGoal(goal);
+  const isWishlistCategory = goal.category === 'wishlist';
   const completed = isGoalCompleted(goal);
-  const checklist = getChecklistProgress(goal);
   const completedByProgress =
     (goalType === 'financeiro' &&
       goal.targetCents > 0 &&
@@ -95,15 +92,11 @@ export function GoalCard({
             <h3 className="line-clamp-2 font-serif text-[1.75rem] leading-[1.08] tracking-tight text-text-hero">
               {goal.title}
             </h3>
-            {goal.subtitle ? (
+            {goal.subtitle && (
               <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-text-muted">
                 {goal.subtitle}
               </p>
-            ) : goal.why ? (
-              <p className="line-clamp-2 text-xs leading-relaxed text-text-muted">
-                {goal.why}
-              </p>
-            ) : null}
+            )}
           </div>
         </button>
       </motion.article>
@@ -182,8 +175,28 @@ export function GoalCard({
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
-                <span className="tabular-nums">
-                  {checklist.total > 0 ? `${checklist.done} / ${checklist.total} etapas` : 'Marco'}
+                <span>Marco</span>
+                <span className="text-text-hero tabular-nums">
+                  {formatPercentPTBR(metrics.progressPercent)}
+                </span>
+              </div>
+              <div className="mt-1 truncate font-mono text-sm text-text-muted">
+                {completed ? 'Concluída' : 'Em andamento'}
+              </div>
+            </div>
+          </div>
+        ) : zeroTargetFinancial ? (
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
+                <span>
+                  {isWishlistCategory
+                    ? completed
+                      ? 'Adquirida'
+                      : 'Aquisição'
+                    : completed
+                      ? 'Concluída'
+                      : 'Valor aberto'}
                 </span>
                 <span className="text-text-hero tabular-nums">
                   {formatPercentPTBR(metrics.progressPercent)}
@@ -191,33 +204,10 @@ export function GoalCard({
               </div>
               <div className="mt-1 truncate font-mono text-sm text-text-muted">
                 {completed
-                  ? 'Concluída'
-                  : checklist.total > 0
-                    ? `${checklist.total - checklist.done} ${checklist.total - checklist.done === 1 ? 'etapa pendente' : 'etapas pendentes'}`
-                    : 'Em andamento'}
-              </div>
-            </div>
-            {checklist.total > 0 && !completed && (
-              <button
-                type="button"
-                onClick={onOpen}
-                className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent"
-              >
-                Etapas
-              </button>
-            )}
-          </div>
-        ) : wishlistNoPrice ? (
-          <div className="flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
-                <span>{completed ? 'Adquirida' : 'Aquisição'}</span>
-                <span className="text-text-hero tabular-nums">
-                  {formatPercentPTBR(metrics.progressPercent)}
-                </span>
-              </div>
-              <div className="mt-1 truncate font-mono text-sm text-text-muted">
-                {completed ? 'Meta conquistada' : 'Sem valor definido'}
+                  ? isWishlistCategory
+                    ? 'Meta conquistada'
+                    : 'Concluída'
+                  : 'Sem valor definido'}
               </div>
             </div>
           </div>
@@ -248,39 +238,15 @@ export function GoalCard({
           </div>
         )}
 
-        {/* Discreet hairline quick actions: Adiantar (-1 mês), Adiar (+1 mês) & Concluir */}
+        {/* Discreet hairline quick actions: Abrir referência & Concluir */}
         <div className="flex items-center justify-between gap-2 border-t border-border/80 pt-2.5">
-          <div
-            role="group"
-            aria-label={`Ajustar prazo de ${goal.title}`}
-            className="inline-flex items-center gap-1"
+          <button
+            type="button"
+            onClick={onOpen}
+            className="inline-flex h-7 items-center gap-1 rounded-[6px] px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:text-text-hero"
           >
-            <button
-              type="button"
-              onClick={() => void runQuickAction(() => onShiftDeadline(-1))}
-              disabled={actionBusy}
-              title="Adiantar prazo em 1 mês (-1 mês)"
-              aria-label={`Adiantar prazo de ${goal.title} em 1 mês`}
-              className="inline-flex h-7 items-center gap-0.5 rounded-[6px] border border-transparent px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:border-border hover:bg-surface-elevated hover:text-text-hero disabled:opacity-40 tabular-nums"
-            >
-              <ChevronLeft aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
-              <span>Adiantar</span>
-            </button>
-            <span aria-hidden="true" className="font-mono text-[10px] text-border">
-              /
-            </span>
-            <button
-              type="button"
-              onClick={() => void runQuickAction(() => onShiftDeadline(1))}
-              disabled={actionBusy}
-              title="Adiar prazo em 1 mês (+1 mês)"
-              aria-label={`Adiar prazo de ${goal.title} em 1 mês`}
-              className="inline-flex h-7 items-center gap-0.5 rounded-[6px] border border-transparent px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:border-border hover:bg-surface-elevated hover:text-text-hero disabled:opacity-40 tabular-nums"
-            >
-              <span>Adiar</span>
-              <ChevronRight aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
-            </button>
-          </div>
+            <span>+ Ver referência</span>
+          </button>
 
           <button
             type="button"

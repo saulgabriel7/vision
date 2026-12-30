@@ -51,18 +51,24 @@ async function readRequestBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+const LOCAL_AI_ROUTES: Record<string, string> = {
+  '/api/generate-cover': '/api/generate-cover.ts',
+  '/api/generate-goal-guide': '/api/generate-goal-guide.ts',
+};
+
 /**
- * Serves `/api/generate-cover` directly inside `vite dev` so automatic
- * Cloudflare Workers AI cover generation works seamlessly with `bun run dev`.
+ * Serves `/api/generate-cover` and `/api/generate-goal-guide` directly inside
+ * `vite dev` so automatic Cloudflare Workers AI generation works with `bun run dev`.
  */
 function localGenerateCoverApiPlugin(mode: string): Plugin {
   return {
-    name: 'vision-local-generate-cover-api',
+    name: 'vision-local-ai-api',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const pathname = (req.url ?? '').split('?')[0];
-        if (pathname !== '/api/generate-cover') {
+        const modulePath = LOCAL_AI_ROUTES[pathname];
+        if (!modulePath) {
           next();
           return;
         }
@@ -82,18 +88,18 @@ function localGenerateCoverApiPlugin(mode: string): Plugin {
           vReq.cookies = {};
           vReq.body = rawBody || undefined;
 
-          const mod = (await server.ssrLoadModule('/api/generate-cover.ts')) as {
+          const mod = (await server.ssrLoadModule(modulePath)) as {
             default: (r: VercelRequest, s: VercelResponse) => Promise<void>;
           };
           await mod.default(vReq, decorateVercelResponse(res));
         } catch (error) {
-          console.error('[vite/api/generate-cover] Erro:', error);
+          console.error(`[vite${pathname}] Erro:`, error);
           if (!res.headersSent) {
             res.statusCode = 500;
             res.setHeader('Content-Type', 'application/json');
             res.end(
               JSON.stringify({
-                error: 'Erro interno ao executar /api/generate-cover em modo dev.',
+                error: `Erro interno ao executar ${pathname} em modo dev.`,
               }),
             );
           }

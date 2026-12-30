@@ -5,3 +5,4 @@ export * from './labels';
 export * from './goals';
 export * from './ids';
 export * from './errorMessages';
+export * from './sanitizeReferenceHtml';

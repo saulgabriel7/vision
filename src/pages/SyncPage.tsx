@@ -111,7 +111,6 @@ export function SyncPage() {
         indexLabel="04 / 04"
         sectionCode="SYNC"
         title="Sincronização & Conta"
-        subtitle="Mantenha suas metas e registros de faturamento atualizados em tempo real em todos os seus dispositivos."
       />
 
       {/* Live Status Strip */}

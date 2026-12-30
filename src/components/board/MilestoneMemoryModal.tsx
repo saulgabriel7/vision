@@ -16,7 +16,7 @@ import {
   getCategoryOption,
   getChecklistProgress,
   getCurrentYearMonth,
-  isWishlistNoPrice,
+  isZeroTargetFinancialGoal,
   resolveGoalType,
   safeMonthOfDate,
   toFriendlyError,
@@ -53,7 +53,7 @@ export function MilestoneMemoryModal({ goal, onClose }: MilestoneMemoryModalProp
   const liveGoal = goals.find((item) => item.id === goal.id) ?? goal;
   const coverUrl = useImageUrl(liveGoal.imageId);
   const goalType = resolveGoalType(goal);
-  const wishlistNoPrice = isWishlistNoPrice(goal);
+  const zeroTargetFinancial = isZeroTargetFinancialGoal(goal);
   const checklist = getChecklistProgress(goal);
 
   const completionMonth =
@@ -93,7 +93,6 @@ export function MilestoneMemoryModal({ goal, onClose }: MilestoneMemoryModalProp
           checklistItems: liveGoal.checklistItems,
           targetDate: liveGoal.targetDate,
           plannedMonthlyCents: liveGoal.plannedMonthlyCents,
-          priority: liveGoal.priority,
           why: nextWhy,
         },
         { kind: 'keep' },
@@ -160,8 +159,8 @@ export function MilestoneMemoryModal({ goal, onClose }: MilestoneMemoryModalProp
               checklist.total > 0
                 ? `${checklist.total} ${checklist.total === 1 ? 'etapa concluída' : 'etapas concluídas'}`
                 : 'Marco alcançado'
-            ) : wishlistNoPrice ? (
-              'Aquisição realizada'
+            ) : zeroTargetFinancial ? (
+              goal.category === 'wishlist' ? 'Aquisição realizada' : 'Meta concluída'
             ) : goal.currentCents >= goal.targetCents ? (
               <>
                 <Money cents={goal.currentCents} className="text-milestone" /> reservado

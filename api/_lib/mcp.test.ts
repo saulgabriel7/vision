@@ -92,7 +92,6 @@ function createMockSupabase() {
       title: 'Reserva de Emergência',
       goal_type: 'financeiro',
       category: 'reserva',
-      priority: 'alta',
       target_amount_cents: 1_000_000,
       current_amount_cents: 250_000,
       target_count: 1,
@@ -114,7 +113,6 @@ function createMockSupabase() {
       title: 'Meta Arquivada',
       goal_type: 'financeiro',
       category: 'outro',
-      priority: 'baixa',
       target_amount_cents: 500_000,
       current_amount_cents: 600_000,
       target_count: 1,
@@ -136,7 +134,6 @@ function createMockSupabase() {
       title: 'Viagem',
       goal_type: 'financeiro',
       category: 'viagem',
-      priority: 'media',
       target_amount_cents: 500_000,
       current_amount_cents: 650_000, // Over-funded by 150_000 cents
       target_count: 1,
@@ -250,7 +247,6 @@ function createMockSupabase() {
               title: String(payload.title),
               goal_type: (payload.goal_type as VisionGoalRow['goal_type']) ?? 'financeiro',
               category: payload.category as VisionGoalRow['category'],
-              priority: payload.priority as VisionGoalRow['priority'],
               target_amount_cents: Number(payload.target_amount_cents ?? 0),
               current_amount_cents: Number(payload.current_amount_cents ?? 0),
               target_count: Number(payload.target_count ?? 1),
@@ -444,7 +440,6 @@ describe('MCP Vision tools', () => {
         arguments: {
           title: 'Carro novo',
           category: 'mobilidade',
-          priority: 'alta',
           target_amount_brl: 45000.5,
           target_date: '2027-11',
           motivation_note: 'À vista',
@@ -623,7 +618,6 @@ describe('MCP Vision tools', () => {
           title: 'Ler 4 livros',
           goal_type: 'contador',
           category: 'educacao',
-          priority: 'alta',
           target_amount_brl: 999,
           target_count: 4,
           current_count: 1,
@@ -661,7 +655,6 @@ describe('MCP Vision tools', () => {
           title: 'Lançar projeto',
           goal_type: 'marco',
           category: 'negocios',
-          priority: 'alta',
           target_date: '2027-10',
           checklist_items: [
             { id: 's1', label: 'Escopo', done: true },
@@ -720,7 +713,6 @@ describe('MCP Vision tools', () => {
         arguments: {
           title: 'Relógio vintage',
           category: 'wishlist',
-          priority: 'baixa',
           target_amount_brl: 0,
           target_date: '2027-12',
         },

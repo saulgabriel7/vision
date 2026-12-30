@@ -16,6 +16,7 @@ import {
   formatCentsBRL,
   isGoalCompleted,
   isMonetaryGoal,
+  isZeroTargetFinancialGoal,
   parseBRLToCents,
 } from './finance';
 import { formatMonthShort } from './dates';
@@ -36,7 +37,6 @@ function makeGoal(overrides: Partial<VisionGoal> = {}): VisionGoal {
     checklistItems: [],
     startDate: '2027-01',
     targetDate: '2027-12',
-    priority: 'alta',
     order: 0,
     archived: false,
     createdAt: '2027-01-01T00:00:00.000Z',
@@ -424,6 +424,24 @@ describe('Vision — Financial Engine', () => {
     const wishAcquired = { ...wishNoPrice, completedAt: '2027-03-01T10:00:00.000Z' };
     expect(calculateGoalMetrics(wishAcquired, '2027-07').progressPercent).toBe(100);
     expect(calculateGoalMetrics(wishAcquired, '2027-07').status).toBe('Concluída');
+
+    const travelZeroValue = makeGoal({
+      id: 'travel_open_val',
+      title: 'Viagem para Lisboa',
+      goalType: 'financeiro',
+      category: 'viagem',
+      targetCents: 0,
+      currentCents: 0,
+    });
+    expect(isMonetaryGoal(travelZeroValue)).toBe(false);
+    expect(isZeroTargetFinancialGoal(travelZeroValue)).toBe(true);
+    expect(calculateGoalMetrics(travelZeroValue, '2027-07').progressPercent).toBe(0);
+    expect(calculateGoalMetrics(travelZeroValue, '2027-07').status).toBe('No ritmo');
+
+    const travelZeroDone = { ...travelZeroValue, completedAt: '2027-05-01T10:00:00.000Z' };
+    expect(isGoalCompleted(travelZeroDone)).toBe(true);
+    expect(calculateGoalMetrics(travelZeroDone, '2027-07').progressPercent).toBe(100);
+    expect(calculateGoalMetrics(travelZeroDone, '2027-07').status).toBe('Concluída');
   });
 
   it('isolates financial totals and projections from non-financial goals', () => {
@@ -482,7 +500,6 @@ describe('Vision — Financial Engine', () => {
       currentCents: 100_000,
       startDate: '2027-01',
       targetDate: '2027-12',
-      priority: 'alta',
       order: 0,
       archived: false,
       createdAt: '2027-01-01T00:00:00.000Z',

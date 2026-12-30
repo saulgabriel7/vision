@@ -267,12 +267,15 @@ export function isMonetaryGoal(
   return resolveGoalType(goal) === 'financeiro' && Math.max(0, toIntegerCents(goal.targetCents)) > 0;
 }
 
-/** True for financial/wishlist items without a BRL price (`targetCents === 0`). */
-export function isWishlistNoPrice(
+/** True for `financeiro` goals without a defined BRL target (`targetCents === 0`), regardless of category. */
+export function isZeroTargetFinancialGoal(
   goal: { goalType?: GoalType; targetCents: Cents },
 ): boolean {
   return resolveGoalType(goal) === 'financeiro' && Math.max(0, toIntegerCents(goal.targetCents)) === 0;
 }
+
+/** Alias kept for backward compatibility with legacy callers. */
+export const isWishlistNoPrice = isZeroTargetFinancialGoal;
 
 /** Summarizes checklist completion for `marco` goals. */
 export function getChecklistProgress(goal: { checklistItems?: readonly GoalChecklistItem[] }): {
@@ -450,7 +453,7 @@ export function calculateGoalPaceStatus(
   const safeTarget = Math.max(0, toIntegerCents(goal.targetCents));
   const safeCurrent = Math.max(0, toIntegerCents(goal.currentCents));
 
-  // Wishlist item without price: calm "No ritmo" until marked as acquired
+  // Financial goal without defined target value: calm "No ritmo" until marked as completed
   if (safeTarget === 0) {
     return goal.completedAt ? 'Concluída' : 'No ritmo';
   }
@@ -894,7 +897,7 @@ export function projectCompletionMonth(
 
 /**
  * Projects when a goal closes at its current average contribution pace.
- * Pace source priority: contribution history, then planned monthly amount.
+ * Pace source order: contribution history, then planned monthly amount.
  */
 export function calculateGoalProjection(
   goal: VisionGoal,

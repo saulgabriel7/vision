@@ -1,12 +1,12 @@
 /**
- * Vision — Editorial Single-User Login Page
+ * Vision — Personal Editorial Login Portal
  * Author: saulgabriel
  *
- * Email and password only — no public sign-up flow.
+ * Email and password only — single-user personal access.
  * Rendered over the continuous HorizonBackdrop canvas in `login` mode.
  */
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useMemo, useState, type FormEvent } from 'react';
 import { Lock, Moon, Sun } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BrandMark, useApp, useAuth } from '../components';
@@ -15,23 +15,12 @@ import { toFriendlyError } from '../utils';
 
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-const EDITORIAL_PILLARS = [
-  {
-    index: '01 · Metas',
-    title: 'Tudo no mesmo quadro:',
-    body: 'corridas, leituras, projetos, viagens e aquisições lado a lado.',
-  },
-  {
-    index: '02 · Ritmo',
-    title: 'Clareza sem ruído:',
-    body: 'veja o que avança a cada mês no seu tempo.',
-  },
-  {
-    index: '03 · Faturamento',
-    title: 'Evolução anual clara:',
-    body: 'registre quanto faturou no mês e enxergue seus períodos mais movimentados.',
-  },
-] as const;
+function getGreetingParts(date: Date): { lead: string; accent: string } {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return { lead: 'Bom', accent: 'dia.' };
+  if (hour >= 12 && hour < 18) return { lead: 'Boa', accent: 'tarde.' };
+  return { lead: 'Boa', accent: 'noite.' };
+}
 
 export function LoginPage() {
   const { configured, signIn } = useAuth();
@@ -44,6 +33,14 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { greeting, year } = useMemo(() => {
+    const now = new Date();
+    return {
+      greeting: getGreetingParts(now),
+      year: now.getFullYear(),
+    };
+  }, []);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -78,7 +75,7 @@ export function LoginPage() {
     >
       {/* Top bar matching Vision editorial shell */}
       <header className="pt-safe">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:h-16 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:h-16 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface/80 text-accent backdrop-blur-sm sm:h-9 sm:w-9">
               <BrandMark size={19} />
@@ -141,127 +138,108 @@ export function LoginPage() {
         </div>
       </header>
 
-      {/* Two-column editorial entry on desktop; focused single-viewport entry on mobile */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-4 pb-10 pt-4 sm:px-6 sm:pb-20 sm:pt-10 lg:px-8">
-        <div className="grid w-full items-center gap-7 sm:gap-10 lg:grid-cols-[minmax(0,1.15fr)_410px] lg:gap-16">
-          {/* Left column: editorial narrative */}
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: EASE }}
-            className="space-y-6 lg:space-y-8"
-          >
-            <div className="space-y-3 sm:space-y-5">
-              <div className={`${monoLabel} flex items-center gap-2`}>
-                <span aria-hidden="true" className="text-accent">
-                  +
-                </span>
-                Planejador pessoal do ano
-              </div>
+      {/* Centered personal portal: greeting framed by the rising sun above, login card resting below the horizon */}
+      <main className="mx-auto flex w-full max-w-[420px] flex-1 flex-col items-center px-4 pb-12 pt-[12vh] sm:px-6 sm:pt-[15vh]">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.42, ease: EASE }}
+          className="mb-12 space-y-2.5 text-center sm:mb-16"
+        >
+          <div className={`${monoLabel} inline-flex items-center justify-center gap-2 tabular-nums`}>
+            <span aria-hidden="true" className="text-accent">
+              +
+            </span>
+            Vision · {year}
+          </div>
 
-              <h1 className="font-serif text-[2.25rem] leading-[1.06] tracking-tight text-text-hero sm:text-5xl lg:text-[4.25rem] lg:leading-[1.03]">
-                Planeje o ano que você quer{' '}
-                <em className="italic text-accent">viver.</em>
-              </h1>
+          <h1 className="font-serif text-[2.75rem] leading-[1.04] tracking-tight text-text-hero sm:text-[3.5rem]">
+            {greeting.lead}{' '}
+            <em className="italic text-accent">{greeting.accent}</em>
+          </h1>
+        </motion.div>
 
-              <p className="max-w-xl text-[13.5px] leading-relaxed text-text-muted sm:text-[15.5px]">
-                Um quadro editorial para tirar metas do papel — reunindo hábitos,
-                marcos, aquisições e o ritmo financeiro que sustenta cada passo,
-                sem cara de planilha.
-              </p>
-            </div>
+        <motion.section
+          aria-label="Entrar no Vision"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.46, delay: 0.06, ease: EASE }}
+          className="w-full overflow-hidden rounded-[8px] border border-border/90 bg-surface/70 backdrop-blur-md shadow-[0_24px_60px_-28px_rgba(0,0,0,0.34)]"
+        >
+          <div className="flex items-center justify-between border-b border-border/80 px-5 py-3 sm:px-6">
+            <span className={`${monoLabel} flex items-center gap-2`}>
+              <span aria-hidden="true" className="text-accent">
+                +
+              </span>
+              Acesso pessoal
+            </span>
+            <span className={`${monoLabel} text-text-muted/80`}>Sincronizado</span>
+          </div>
 
-            <ul className="hidden divide-y divide-border/80 border-y border-border/80 lg:block">
-              {EDITORIAL_PILLARS.map((item) => (
-                <li
-                  key={item.index}
-                  className="grid grid-cols-[126px_minmax(0,1fr)] items-baseline gap-5 py-4"
-                >
-                  <span className="whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-text-muted tabular-nums">
-                    {item.index}
-                  </span>
-                  <p className="text-sm leading-relaxed text-text-muted">
-                    <strong className="font-medium text-text-hero">{item.title}</strong>{' '}
-                    {item.body}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </motion.div>
-
-          {/* Right column: translucent login card */}
-          <motion.section
-            aria-label="Entrar no Vision"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.48, delay: 0.08, ease: EASE }}
-            className="w-full overflow-hidden rounded-[8px] border border-border bg-surface/85 backdrop-blur-md"
-          >
-            <div className="space-y-5 px-5 py-5 sm:space-y-6 sm:px-7 sm:py-7">
-              {!configured && (
-                <div
-                  role="status"
-                  className="space-y-1.5 rounded-[6px] border border-milestone/40 bg-bg/90 px-4 py-3 text-xs leading-relaxed text-text-hero"
-                >
-                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-milestone">
-                    Ambiente offline
-                  </div>
-                  <p className="text-text-muted">
-                    A conexão com a conta ainda não está disponível neste ambiente.
-                  </p>
+          <div className="space-y-5 px-5 py-6 sm:px-6 sm:py-7">
+            {!configured && (
+              <div
+                role="status"
+                className="space-y-1.5 rounded-[6px] border border-milestone/40 bg-bg/90 px-4 py-3 text-xs leading-relaxed text-text-hero"
+              >
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-milestone">
+                  Ambiente offline
                 </div>
+                <p className="text-text-muted">
+                  A conexão com a conta ainda não está disponível neste ambiente.
+                </p>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              <Field label="E-mail" htmlFor={emailId}>
+                <input
+                  id={emailId}
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="saulgabriel@dominio.com"
+                  disabled={!configured || submitting}
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Senha" htmlFor={passwordId}>
+                <input
+                  id={passwordId}
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="••••••••"
+                  disabled={!configured || submitting}
+                  className={inputClass}
+                />
+              </Field>
+
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-[6px] border border-danger/30 bg-danger/[0.06] px-3.5 py-2.5 text-xs text-danger"
+                >
+                  {error}
+                </p>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                <Field label="E-mail" htmlFor={emailId}>
-                  <input
-                    id={emailId}
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="saulgabriel@dominio.com"
-                    disabled={!configured || submitting}
-                    className={inputClass}
-                  />
-                </Field>
-
-                <Field label="Senha" htmlFor={passwordId}>
-                  <input
-                    id={passwordId}
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="••••••••"
-                    disabled={!configured || submitting}
-                    className={inputClass}
-                  />
-                </Field>
-
-                {error && (
-                  <p
-                    role="alert"
-                    className="rounded-[6px] border border-danger/30 bg-danger/[0.06] px-3.5 py-2.5 text-xs text-danger"
-                  >
-                    {error}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={!configured || submitting}
-                  className={`${buttonClass('primary')} w-full`}
-                >
-                  <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  {submitting ? 'Entrando...' : 'Entrar'}
-                </button>
-              </form>
-            </div>
-          </motion.section>
-        </div>
+              <button
+                type="submit"
+                disabled={!configured || submitting}
+                className={`${buttonClass('primary')} mt-1 w-full`}
+              >
+                <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {submitting ? 'Entrando...' : 'Entrar'}
+              </button>
+            </form>
+          </div>
+        </motion.section>
       </main>
     </motion.div>
   );

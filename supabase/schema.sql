@@ -52,7 +52,6 @@ create table if not exists public.vision_goals (
       'outro'
     )
   ),
-  priority text not null default 'media' check (priority in ('alta', 'media', 'baixa')),
   target_amount_cents int8 not null default 0 check (target_amount_cents >= 0),
   current_amount_cents int8 not null default 0 check (current_amount_cents >= 0),
   target_count int4 not null default 1 check (target_count >= 1),
@@ -63,6 +62,7 @@ create table if not exists public.vision_goals (
   target_date text not null check (target_date ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   cover_image_path text,
   motivation_note text,
+  reference_html text,
   milestones jsonb not null default '[25, 50, 75, 100]'::jsonb,
   archived boolean not null default false,
   created_at timestamptz not null default now(),

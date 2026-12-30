@@ -19,6 +19,7 @@ import {
 import {
   clearSignedCoverUrlCache,
   coverGenerationService,
+  goalGuideService,
   goalsService,
   invalidateSignedCoverUrl,
   storageService,
@@ -31,7 +32,6 @@ import type {
   FinancialTransaction,
   GoalCategory,
   GoalChecklistItem,
-  GoalPriority,
   GoalType,
   StoredImageMimeType,
   TransactionType,
@@ -66,7 +66,6 @@ export interface GoalInput {
   checklistItems: GoalChecklistItem[];
   targetDate: YearMonth;
   plannedMonthlyCents?: Cents;
-  priority: GoalPriority;
   why?: string;
 }
 
@@ -109,9 +108,11 @@ interface DataContextValue {
   syncStatus: SyncStatus;
   lastSyncedAt: string | null;
   generatingCoverGoalIds: ReadonlySet<string>;
+  generatingGuideGoalIds: ReadonlySet<string>;
   createGoal: (input: GoalInput, cover: CoverImageInput | null) => Promise<VisionGoal>;
   updateGoal: (id: string, input: GoalInput, cover: CoverChange) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
+  regenerateGoalGuide: (id: string) => Promise<void>;
   incrementGoalCount: (id: string, delta: number) => Promise<void>;
   shiftGoalDeadline: (id: string, deltaMonths: number) => Promise<void>;
   toggleGoalCompleted: (id: string) => Promise<void>;
@@ -165,6 +166,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [generatingCoverGoalIds, setGeneratingCoverGoalIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [generatingGuideGoalIds, setGeneratingGuideGoalIds] = useState<Set<string>>(
     () => new Set(),
   );
   const referenceMonth = useMemo(() => getPlanningReferenceMonth(), []);
@@ -295,6 +299,88 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [reload, notify],
   );
 
+  const autoGenerateGuideForGoal = useCallback(
+    async (
+      goalId: string,
+      accessToken: string,
+      input: Pick<GoalInput, 'title' | 'category' | 'goalType' | 'targetCount' | 'unitLabel' | 'targetCents'>,
+    ) => {
+      setGeneratingGuideGoalIds((prev) => {
+        const next = new Set(prev);
+        next.add(goalId);
+        return next;
+      });
+
+      try {
+        const generated = await goalGuideService.generateGuide({
+          title: input.title,
+          category: input.category,
+          goalType: input.goalType,
+          targetCount: input.targetCount,
+          unitLabel: input.unitLabel,
+          targetCents: input.targetCents,
+          accessToken,
+        });
+        await goalsService.update(goalId, {
+          referenceHtml: generated.html,
+        });
+        await reload();
+      } catch (err) {
+        console.warn('[Vision] Geração automática de referência HTML em segundo plano não concluída:', err);
+      } finally {
+        setGeneratingGuideGoalIds((prev) => {
+          if (!prev.has(goalId)) return prev;
+          const next = new Set(prev);
+          next.delete(goalId);
+          return next;
+        });
+      }
+    },
+    [reload],
+  );
+
+  const regenerateGoalGuide = useCallback(
+    async (id: string) => {
+      if (!session?.access_token) {
+        throw new Error('Sessão indisponível para gerar a referência com IA.');
+      }
+      const existing = goals.find((g) => g.id === id);
+      if (!existing) {
+        throw new Error('Meta não encontrada.');
+      }
+
+      setGeneratingGuideGoalIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+
+      try {
+        const generated = await goalGuideService.generateGuide({
+          title: existing.title,
+          category: existing.category,
+          goalType: resolveGoalType(existing),
+          targetCount: existing.targetCount,
+          unitLabel: existing.unitLabel,
+          targetCents: existing.targetCents,
+          accessToken: session.access_token,
+        });
+        await goalsService.update(id, {
+          referenceHtml: generated.html,
+        });
+        await reload();
+      } finally {
+        setGeneratingGuideGoalIds((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [goals, session?.access_token, reload],
+  );
+
   const createGoal = useCallback(
     async (input: GoalInput, cover: CoverImageInput | null) => {
       if (!user) {
@@ -321,7 +407,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
           title: input.title,
           goalType: input.goalType,
           category: input.category,
-          priority: input.priority,
           targetCents: isFinancial ? input.targetCents : 0,
           currentCents: isFinancial ? input.currentCents : 0,
           targetCount: Math.max(1, Math.trunc(input.targetCount || 1)),
@@ -335,12 +420,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         });
         await reload();
 
-        // Automatic Cloudflare Workers AI cover generation when created without manual cover
-        if (!cover && session?.access_token) {
-          void autoGenerateCoverForGoal(created.id, user.id, session.access_token, {
+        // Automatic Cloudflare Workers AI cover + personalized HTML reference in parallel
+        if (session?.access_token) {
+          if (!cover) {
+            void autoGenerateCoverForGoal(created.id, user.id, session.access_token, {
+              title: input.title,
+              category: input.category,
+              why: input.why,
+            });
+          }
+          void autoGenerateGuideForGoal(created.id, session.access_token, {
             title: input.title,
             category: input.category,
-            why: input.why,
+            goalType: input.goalType,
+            targetCount: input.targetCount,
+            unitLabel: input.unitLabel,
+            targetCents: input.targetCents,
           });
         }
 
@@ -352,7 +447,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [user, session?.access_token, reload, autoGenerateCoverForGoal],
+    [user, session?.access_token, reload, autoGenerateCoverForGoal, autoGenerateGuideForGoal],
   );
 
   const updateGoal = useCallback(
@@ -386,7 +481,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
         title: input.title,
         goalType: input.goalType,
         category: input.category,
-        priority: input.priority,
         targetCents,
         targetCount: Math.max(1, Math.trunc(input.targetCount || 1)),
         currentCount: Math.max(0, Math.trunc(input.currentCount || 0)),
@@ -727,7 +821,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
         userId: user.id,
         title: seed.title,
         category: seed.category,
-        priority: seed.priority,
         targetCents: seed.targetCents,
         currentCents: 0,
         targetDate: seed.targetDate,
@@ -763,9 +856,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       syncStatus,
       lastSyncedAt,
       generatingCoverGoalIds,
+      generatingGuideGoalIds,
       createGoal,
       updateGoal,
       deleteGoal,
+      regenerateGoalGuide,
       incrementGoalCount,
       shiftGoalDeadline,
       toggleGoalCompleted,
@@ -786,9 +881,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       syncStatus,
       lastSyncedAt,
       generatingCoverGoalIds,
+      generatingGuideGoalIds,
       createGoal,
       updateGoal,
       deleteGoal,
+      regenerateGoalGuide,
       incrementGoalCount,
       shiftGoalDeadline,
       toggleGoalCompleted,

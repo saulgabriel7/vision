@@ -64,7 +64,6 @@ export function RitmoPage() {
         indexLabel="03 / 04"
         sectionCode="RITMO"
         title={`Ritmo ${selectedYear}`}
-        subtitle="Acompanhe os meses mais movimentados do ano, a distribuição de entradas de janeiro a dezembro e a evolução do seu faturamento."
         actions={
           <div className="flex items-center gap-1.5" role="group" aria-label="Selecionar ano">
             <button
@@ -359,10 +358,6 @@ export function RitmoPage() {
                 <h2 className="mt-2 font-serif text-2xl text-text-hero sm:text-3xl">
                   Nenhum mês com faturamento registrado.
                 </h2>
-                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-text-muted">
-                  Registre suas entradas na aba Caixa para visualizar o ranking dos meses mais
-                  movimentados do ano.
-                </p>
                 <div className="mt-6">
                   <button
                     type="button"

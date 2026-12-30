@@ -40,8 +40,6 @@ export type GoalCategory =
   | 'wishlist'
   | 'outro';
 
-export type GoalPriority = 'alta' | 'media' | 'baixa';
-
 export type GoalPaceStatus = 'No ritmo' | 'Acelerar' | 'Concluída';
 
 export type MilestonePercent = 25 | 50 | 75 | 100;
@@ -90,7 +88,8 @@ export interface VisionGoal {
   imageId?: string;
   /** Personal editorial note explaining the goal's purpose. */
   why?: string;
-  priority: GoalPriority;
+  /** Sanitized AI-generated editorial HTML reference personalized from the goal title. */
+  referenceHtml?: string;
   /** Manual display ordering in the Vision Board grid. */
   order: number;
   archived: boolean;
