@@ -156,7 +156,7 @@
 }
 
 .pb-safe-float {
-  padding-bottom: max(1rem, calc(env(safe-area-inset-bottom) + 0.625rem));
+  padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - 0.875rem));
 }
 
 .pt-safe {
