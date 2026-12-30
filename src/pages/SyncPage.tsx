@@ -1,5 +1,5 @@
 /**
- * Vision — Sync Page (Supabase Realtime, Session & JSON Backup)
+ * Vision — Sync Page (Live Synchronization, Session & JSON Backup)
  * Author: saulgabriel
  */
 
@@ -31,11 +31,12 @@ import {
 } from '../db/snapshot';
 import type { SyncStatus } from '../services';
 import { SNAPSHOT_SCHEMA_VERSION, type VisionBoardSnapshot } from '../types';
+import { toFriendlyError } from '../utils';
 
 const STATUS_LABEL: Record<SyncStatus, { label: string; tone: string }> = {
   idle: { label: 'Aguardando', tone: 'text-text-muted' },
   connecting: { label: 'Conectando', tone: 'text-milestone' },
-  connected: { label: 'Realtime ativo', tone: 'text-accent' },
+  connected: { label: 'Em tempo real', tone: 'text-accent' },
   reconnecting: { label: 'Reconectando', tone: 'text-milestone' },
   offline: { label: 'Desconectado', tone: 'text-danger' },
 };
@@ -43,7 +44,7 @@ const STATUS_LABEL: Record<SyncStatus, { label: string; tone: string }> = {
 function formatDateTimePTBR(iso: string | null): string {
   if (!iso) return 'Ainda não sincronizado';
   const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
+  if (!Number.isFinite(ms)) return 'Sincronizado recentemente';
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -68,9 +69,9 @@ export function SyncPage() {
     setRefreshing(true);
     try {
       await reloadData({ resetImages: true });
-      notify('Dados sincronizados com o Supabase.');
+      notify('Dados sincronizados.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao sincronizar.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível sincronizar agora.'), 'danger');
     } finally {
       setRefreshing(false);
     }
@@ -98,7 +99,7 @@ export function SyncPage() {
         notify(`Backup ${SNAPSHOT_FILENAME} exportado.`);
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao exportar backup.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível exportar o backup.'), 'danger');
     } finally {
       setExporting(false);
     }
@@ -110,7 +111,7 @@ export function SyncPage() {
         indexLabel="04 / 04"
         sectionCode="SYNC"
         title="Sincronização & Conta"
-        subtitle="Sincronização em tempo real via Supabase para manter suas metas e lançamentos atualizados em todos os seus dispositivos."
+        subtitle="Mantenha suas metas e registros de faturamento atualizados em tempo real em todos os seus dispositivos."
       />
 
       {/* Live Status Strip */}
@@ -120,7 +121,7 @@ export function SyncPage() {
       >
         <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 lg:grid-cols-4">
           <div className="bg-surface px-5 py-4">
-            <div className={monoLabel}>Supabase Realtime</div>
+            <div className={monoLabel}>Sincronização</div>
             <div
               className={`mt-2 inline-flex items-center gap-2 font-mono text-base font-medium tabular-nums ${statusMeta.tone}`}
             >
@@ -134,27 +135,27 @@ export function SyncPage() {
             <div className="mt-2 font-mono text-lg font-medium text-text-hero tabular-nums">
               {String(goals.length).padStart(2, '0')}
             </div>
-            <p className="mt-1 text-xs text-text-muted">Tabela: vision_goals</p>
+            <p className="mt-1 text-xs text-text-muted">No Vision Board</p>
           </div>
           <div className="bg-surface px-5 py-4">
-            <div className={monoLabel}>Lançamentos</div>
+            <div className={monoLabel}>Registros</div>
             <div className="mt-2 font-mono text-lg font-medium text-text-hero tabular-nums">
               {String(transactions.length).padStart(2, '0')}
             </div>
-            <p className="mt-1 text-xs text-text-muted">Tabela: financial_transactions</p>
+            <p className="mt-1 text-xs text-text-muted">Faturamento e aportes</p>
           </div>
           <div className="bg-surface px-5 py-4">
-            <div className={monoLabel}>Capas privadas</div>
+            <div className={monoLabel}>Capas salvas</div>
             <div className="mt-2 font-mono text-lg font-medium text-text-hero tabular-nums">
               {String(coversCount).padStart(2, '0')}
             </div>
-            <p className="mt-1 text-xs text-text-muted">Bucket: goal-covers (WebP)</p>
+            <p className="mt-1 text-xs text-text-muted">Galeria privada</p>
           </div>
         </div>
       </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Session & Realtime Controls */}
+        {/* Session & Sync Controls */}
         <section className="flex flex-col rounded-[8px] border border-border bg-surface">
           <div className="border-b border-border px-5 py-3.5">
             <SectionLabel>Conta pessoal</SectionLabel>
@@ -162,13 +163,13 @@ export function SyncPage() {
 
           <div className="flex flex-1 flex-col gap-5 px-5 py-5">
             <div className="space-y-1.5">
-              <div className={monoLabel}>E-mail autenticado</div>
+              <div className={monoLabel}>E-mail conectado</div>
               <p className="truncate font-mono text-sm text-text-hero">
                 {user?.email ?? 'Sessão indisponível'}
               </p>
               <p className="text-xs text-text-muted">
-                Acesso protegido por RLS estrito (<code className="font-mono">auth.uid() = user_id</code>) e
-                URLs assinadas temporárias para imagens privadas.
+                Seus dados e imagens de capa são privados e sincronizados apenas nos seus
+                dispositivos.
               </p>
             </div>
 
@@ -218,7 +219,7 @@ export function SyncPage() {
           <div className="flex items-center justify-between border-t border-border px-5 py-3 font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3 w-3" strokeWidth={1.75} />
-              Sign-ups desativados
+              Acesso pessoal exclusivo
             </span>
             <span>{deviceLabel}</span>
           </div>
@@ -240,7 +241,7 @@ export function SyncPage() {
                 <code className="rounded-[4px] border border-border bg-bg px-1.5 py-0.5 font-mono text-xs text-text-hero">
                   {SNAPSHOT_FILENAME}
                 </code>{' '}
-                com todas as metas e lançamentos sincronizados, pronta para guardar onde preferir.
+                com todas as metas e registros sincronizados, pronta para guardar onde preferir.
               </p>
             </div>
 
@@ -270,7 +271,7 @@ export function SyncPage() {
           </div>
 
           <div className="flex items-center justify-between border-t border-border px-5 py-3 font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
-            <span>Refetch em visibilitychange</span>
+            <span>Atualização automática</span>
             <span>saulgabriel / v{SNAPSHOT_SCHEMA_VERSION}</span>
           </div>
         </section>

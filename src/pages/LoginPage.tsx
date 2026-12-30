@@ -11,6 +11,7 @@ import { Lock, Moon, Sun } from 'lucide-react';
 import { motion } from 'motion/react';
 import { BrandMark, useApp, useAuth } from '../components';
 import { Field, buttonClass, inputClass, monoLabel } from '../components/ui';
+import { toFriendlyError } from '../utils';
 
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -26,9 +27,9 @@ const EDITORIAL_PILLARS = [
     body: 'veja o que avança a cada mês no seu tempo.',
   },
   {
-    index: '03 · Propósito',
-    title: 'Caixa a favor do plano:',
-    body: 'quando a meta envolve investimento, o fluxo mostra quando ela fecha.',
+    index: '03 · Faturamento',
+    title: 'Evolução anual clara:',
+    body: 'registre quanto faturou no mês e enxergue seus períodos mais movimentados.',
   },
 ] as const;
 
@@ -51,8 +52,17 @@ export function LoginPage() {
     try {
       const result = await signIn(email, password);
       if (result.error) {
-        setError(result.error);
+        setError(
+          toFriendlyError(
+            result.error,
+            'Não foi possível entrar. Verifique seus dados e tente novamente.',
+          ),
+        );
       }
+    } catch (err) {
+      setError(
+        toFriendlyError(err, 'Não foi possível entrar agora. Tente novamente em instantes.'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -187,32 +197,17 @@ export function LoginPage() {
             transition={{ duration: 0.48, delay: 0.08, ease: EASE }}
             className="w-full overflow-hidden rounded-[8px] border border-border bg-surface/85 backdrop-blur-md"
           >
-            <div className="flex items-center justify-between border-b border-border/90 px-5 py-3 sm:px-6">
-              <span className={`${monoLabel} flex items-center gap-2`}>
-                <span aria-hidden="true" className="text-accent">
-                  +
-                </span>
-                Entrar no Vision
-              </span>
-              <span className={`${monoLabel} text-text-muted/85`}>Sincronizado</span>
-            </div>
-
             <div className="space-y-5 px-5 py-5 sm:space-y-6 sm:px-7 sm:py-7">
               {!configured && (
                 <div
                   role="status"
-                  className="space-y-2 rounded-[6px] border border-milestone/40 bg-bg/90 px-4 py-3.5 text-xs leading-relaxed text-text-hero"
+                  className="space-y-1.5 rounded-[6px] border border-milestone/40 bg-bg/90 px-4 py-3 text-xs leading-relaxed text-text-hero"
                 >
                   <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-milestone">
-                    Configuração pendente
+                    Ambiente offline
                   </div>
                   <p className="text-text-muted">
-                    Copie <code className="font-mono text-text-hero">.env.example</code> para{' '}
-                    <code className="font-mono text-text-hero">.env.local</code>, preencha{' '}
-                    <code className="font-mono text-text-hero">VITE_SUPABASE_URL</code> e{' '}
-                    <code className="font-mono text-text-hero">VITE_SUPABASE_ANON_KEY</code>, e
-                    execute <code className="font-mono text-text-hero">supabase/schema.sql</code> no
-                    SQL Editor.
+                    A conexão com a conta ainda não está disponível neste ambiente.
                   </p>
                 </div>
               )}
@@ -264,11 +259,6 @@ export function LoginPage() {
                   {submitting ? 'Entrando...' : 'Entrar'}
                 </button>
               </form>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-border/80 bg-bg/45 px-5 py-3 font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted sm:px-6">
-              <span>Uso exclusivo · saulgabriel</span>
-              <span>Todos os dispositivos</span>
             </div>
           </motion.section>
         </div>

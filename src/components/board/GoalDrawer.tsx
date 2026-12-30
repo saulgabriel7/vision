@@ -9,6 +9,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Flag,
   ImagePlus,
   Minus,
@@ -36,6 +38,7 @@ import type {
   YearMonth,
 } from '../../types';
 import {
+  addMonths,
   getYearEndMonth,
   GOAL_CATEGORY_OPTIONS,
   GOAL_TYPE_OPTIONS,
@@ -44,16 +47,17 @@ import {
   createId,
   formatFullDate,
   formatGoalIndex,
+  formatMonthShort,
   formatMonthYear,
   formatMonthsDelta,
   formatPercentPTBR,
   getChecklistProgress,
   isGoalCompleted,
-  isMonetaryGoal,
   monthDiff,
   parseYearMonth,
   projectCompletionMonth,
   resolveGoalType,
+  toFriendlyError,
 } from '../../utils';
 import { useAuth } from '../AuthContext';
 import { useData, type CoverImageInput, type GoalInput } from '../DataContext';
@@ -233,8 +237,16 @@ export function GoalDrawer({
   onGoalCompleted,
 }: GoalDrawerProps) {
   const { session } = useAuth();
-  const { createGoal, updateGoal, deleteGoal, transactions, referenceMonth, generatingCoverGoalIds } =
-    useData();
+  const {
+    createGoal,
+    updateGoal,
+    deleteGoal,
+    shiftGoalDeadline,
+    toggleGoalCompleted,
+    transactions,
+    referenceMonth,
+    generatingCoverGoalIds,
+  } = useData();
   const { notify } = useToast();
   const ids = {
     title: useId(),
@@ -263,6 +275,7 @@ export function GoalDrawer({
   const [compressing, setCompressing] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -416,7 +429,7 @@ export function GoalDrawer({
       setCover({ kind: 'replace', image: { ...result, originalName: file.name }, previewUrl });
       setConfirmClose(false);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível processar a imagem.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível processar a imagem.'), 'danger');
     } finally {
       setCompressing(false);
     }
@@ -461,9 +474,9 @@ export function GoalDrawer({
         previewUrl,
       });
       setConfirmClose(false);
-      notify('Capa gerada com Cloudflare Workers AI. Salve para aplicar.');
+      notify('Capa gerada. Salve para aplicar.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível gerar a capa com IA.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível gerar a capa com IA.'), 'danger');
     } finally {
       setGeneratingAi(false);
     }
@@ -571,13 +584,95 @@ export function GoalDrawer({
       setPreview(null);
       setShowErrors(false);
       notify('Alterações salvas.');
-      if (!isMonetaryGoal(updatedGoal) && !wasCompleted && isGoalCompleted(updatedGoal)) {
+      if (!wasCompleted && isGoalCompleted(updatedGoal)) {
         onGoalCompleted?.(updatedGoal);
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível salvar.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível salvar as alterações.'), 'danger');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickShiftDeadline = async (deltaMonths: number) => {
+    if (!goal || saving || quickBusy) return;
+    const nextTargetDate = addMonths(goal.targetDate, deltaMonths);
+    setQuickBusy(true);
+    try {
+      await shiftGoalDeadline(goal.id, deltaMonths);
+      setDraft((prev) => ({ ...prev, targetDate: nextTargetDate }));
+      setBaseline((prev) => ({ ...prev, targetDate: nextTargetDate }));
+      notify(
+        deltaMonths < 0
+          ? `Prazo adiantado para ${formatMonthShort(nextTargetDate)}.`
+          : `Prazo adiado para ${formatMonthShort(nextTargetDate)}.`,
+      );
+    } catch (err) {
+      notify(toFriendlyError(err, 'Não foi possível ajustar o prazo da meta.'), 'danger');
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const handleQuickToggleCompleted = async () => {
+    if (!goal || saving || quickBusy) return;
+    const type = resolveGoalType(goal);
+    const wasCompleted = isGoalCompleted(goal);
+    const completedByProgress =
+      (type === 'financeiro' &&
+        goal.targetCents > 0 &&
+        goal.currentCents >= goal.targetCents) ||
+      (type === 'contador' &&
+        (goal.currentCount ?? 0) >= Math.max(1, goal.targetCount ?? 1));
+    if (wasCompleted && completedByProgress && !goal.completedAt) return;
+
+    const nowIso = new Date().toISOString();
+    const nextCompletedAt = wasCompleted ? null : nowIso;
+    const nextChecklist =
+      type === 'marco' && goal.checklistItems.length > 0
+        ? goal.checklistItems.map((item) => ({ ...item, done: !wasCompleted }))
+        : goal.checklistItems;
+
+    setQuickBusy(true);
+    try {
+      await toggleGoalCompleted(goal.id);
+      setDraft((prev) => ({
+        ...prev,
+        completedAt: nextCompletedAt,
+        checklistItems:
+          type === 'marco' && prev.checklistItems.length > 0
+            ? prev.checklistItems.map((item) => ({ ...item, done: !wasCompleted }))
+            : prev.checklistItems,
+      }));
+      setBaseline((prev) => ({
+        ...prev,
+        completedAt: nextCompletedAt,
+        checklistItems:
+          type === 'marco' && prev.checklistItems.length > 0
+            ? prev.checklistItems.map((item) => ({ ...item, done: !wasCompleted }))
+            : prev.checklistItems,
+      }));
+      const isWishlist = type === 'financeiro' && goal.targetCents === 0;
+      notify(
+        wasCompleted
+          ? isWishlist
+            ? `"${goal.title}" voltou para pendente.`
+            : `"${goal.title}" reaberta.`
+          : isWishlist
+            ? `"${goal.title}" marcada como adquirida.`
+            : `"${goal.title}" concluída.`,
+      );
+      if (!wasCompleted) {
+        onGoalCompleted?.({
+          ...goal,
+          completedAt: nowIso,
+          checklistItems: nextChecklist,
+        });
+      }
+    } catch (err) {
+      notify(toFriendlyError(err, 'Não foi possível atualizar a meta.'), 'danger');
+    } finally {
+      setQuickBusy(false);
     }
   };
 
@@ -588,19 +683,19 @@ export function GoalDrawer({
       await deleteGoal(goal.id);
       notify(
         hasMonetaryTarget
-          ? 'Meta excluída. Os aportes permanecem no Caixa.'
+          ? 'Meta excluída. Os aportes permanecem no histórico.'
           : 'Meta excluída.',
       );
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível excluir.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível excluir a meta.'), 'danger');
       setSaving(false);
     }
   };
 
   const isGeneratingBg = Boolean(goal && generatingCoverGoalIds.has(goal.id));
   const coverInfo = generatingAi || isGeneratingBg
-    ? 'Gerando capa 4:3 via Cloudflare AI'
+    ? 'Gerando capa 4:3...'
     : compressing
       ? 'Comprimindo para WebP 4:3'
       : cover.kind === 'replace'
@@ -608,7 +703,7 @@ export function GoalDrawer({
         : cover.kind === 'remove'
           ? 'Capa será removida ao salvar'
           : coverUrl
-            ? '4:3 · armazenada no Supabase'
+            ? 'Proporção 4:3'
             : mode === 'create'
               ? 'Gerada automaticamente via IA ao criar'
               : 'Proporção 4:3 · WebP automático';
@@ -659,6 +754,67 @@ export function GoalDrawer({
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
+
+      {!isCreateMode && goal && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-3">
+          <div
+            role="group"
+            aria-label="Ajustar prazo da meta"
+            className="inline-flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => void handleQuickShiftDeadline(-1)}
+              disabled={saving || quickBusy}
+              title="Adiantar prazo em 1 mês (-1 mês)"
+              className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-elevated px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:border-accent hover:text-accent disabled:opacity-50 tabular-nums"
+            >
+              <ChevronLeft aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+              <span>Adiantar · −1 mês</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleQuickShiftDeadline(1)}
+              disabled={saving || quickBusy}
+              title="Adiar prazo em 1 mês (+1 mês)"
+              className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-surface-elevated px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:border-accent hover:text-accent disabled:opacity-50 tabular-nums"
+            >
+              <span>Adiar · +1 mês</span>
+              <ChevronRight aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          {(() => {
+            const liveCompleted = isGoalCompleted(goal);
+            const liveType = resolveGoalType(goal);
+            const lockedByProgress =
+              liveCompleted &&
+              !goal.completedAt &&
+              ((liveType === 'financeiro' &&
+                goal.targetCents > 0 &&
+                goal.currentCents >= goal.targetCents) ||
+                (liveType === 'contador' &&
+                  (goal.currentCount ?? 0) >= Math.max(1, goal.targetCount ?? 1)));
+
+            return (
+              <button
+                type="button"
+                onClick={() => void handleQuickToggleCompleted()}
+                disabled={saving || quickBusy || lockedByProgress}
+                aria-pressed={liveCompleted}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors disabled:opacity-60 ${
+                  liveCompleted
+                    ? 'border-milestone/50 bg-milestone/10 text-milestone hover:border-milestone'
+                    : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
+                }`}
+              >
+                <Check aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+                <span>{liveCompleted ? 'Concluída' : 'Concluir meta'}</span>
+              </button>
+            );
+          })()}
+        </div>
+      )}
 
       {isCreateMode && (
         <div className="mt-4 space-y-2">
@@ -1818,7 +1974,7 @@ export function GoalDrawer({
             </SectionLabel>
             {history.length === 0 ? (
               <p className="rounded-[8px] border border-dashed border-border px-4 py-5 text-sm text-text-muted">
-                Nenhum aporte registrado ainda. Use + Aportar ou distribua a sobra do mês no Caixa.
+                Nenhum aporte registrado ainda. Use + Aportar para registrar o primeiro.
               </p>
             ) : (
               <ul className="divide-y divide-border rounded-[8px] border border-border">

@@ -233,6 +233,41 @@ export interface AverageMonthlyAvailable {
   monthsWithData: number;
 }
 
+export interface MonthlyRevenueSummary {
+  /** Month index 1..12 */
+  monthNumber: number;
+  /** Formatted as YYYY-01 .. YYYY-12 */
+  month: YearMonth;
+  /** Short pt-BR label (Jan .. Dez) */
+  shortLabel: string;
+  /** Full pt-BR label (Janeiro .. Dezembro) */
+  fullLabel: string;
+  /** Sum of `entrada` transactions in integer cents */
+  incomeCents: Cents;
+  /** Count of `entrada` transactions in the month */
+  entryCount: number;
+  /** Sum of `aporte_meta` transactions in integer cents */
+  contributionCents: Cents;
+  /** Count of `aporte_meta` transactions in the month */
+  contributionCount: number;
+  /** Share of annual revenue (0..100, 1 decimal place) */
+  shareOfYearPercent: number;
+  /** 1-based ranking among months with revenue, or null if zero */
+  rank: number | null;
+}
+
+export interface AnnualRevenueSummary {
+  year: number;
+  totalIncomeCents: Cents;
+  totalEntryCount: number;
+  monthsWithIncome: number;
+  averageMonthlyCents: Cents;
+  maxMonthIncomeCents: Cents;
+  busiestMonth: MonthlyRevenueSummary | null;
+  rankedMonths: MonthlyRevenueSummary[];
+  months: MonthlyRevenueSummary[];
+}
+
 export type ProjectionSource = 'historico' | 'planejado' | 'nenhum';
 
 export interface GoalProjection {

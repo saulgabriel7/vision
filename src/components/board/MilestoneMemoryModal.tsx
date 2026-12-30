@@ -19,6 +19,7 @@ import {
   isWishlistNoPrice,
   resolveGoalType,
   safeMonthOfDate,
+  toFriendlyError,
   todayISODate,
 } from '../../utils';
 import { BrandMark } from '../BrandMark';
@@ -101,7 +102,7 @@ export function MilestoneMemoryModal({ goal, onClose }: MilestoneMemoryModalProp
       notify('Memória registrada.');
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível guardar a memória.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível guardar a memória.'), 'danger');
       setSaving(false);
     }
   };
@@ -152,17 +153,25 @@ export function MilestoneMemoryModal({ goal, onClose }: MilestoneMemoryModalProp
           </h2>
           <p className="font-mono text-xs text-milestone tabular-nums">
             {goalType === 'contador' ? (
-              `${goal.targetCount} ${goal.unitLabel?.trim() || 'concluídos'}`
+              (goal.currentCount ?? 0) >= goal.targetCount
+                ? `${goal.currentCount ?? goal.targetCount} ${goal.unitLabel?.trim() || 'concluídos'}`
+                : 'Meta concluída'
             ) : goalType === 'marco' ? (
               checklist.total > 0
                 ? `${checklist.total} ${checklist.total === 1 ? 'etapa concluída' : 'etapas concluídas'}`
                 : 'Marco alcançado'
             ) : wishlistNoPrice ? (
               'Aquisição realizada'
-            ) : (
+            ) : goal.currentCents >= goal.targetCents ? (
               <>
-                <Money cents={goal.targetCents} className="text-milestone" /> reservado
+                <Money cents={goal.currentCents} className="text-milestone" /> reservado
               </>
+            ) : goal.currentCents > 0 ? (
+              <>
+                <Money cents={goal.currentCents} className="text-milestone" /> reservado · meta concluída
+              </>
+            ) : (
+              'Meta concluída'
             )}
           </p>
         </div>

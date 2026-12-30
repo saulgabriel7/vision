@@ -53,7 +53,7 @@ export function MonthSelector({ months, value, onChange }: MonthSelectorProps) {
               }`}
             >
               {month.shortLabel}
-              {month.transactionCount > 0 && (
+              {(month.incomeCents > 0 || month.contributionCents > 0) && (
                 <span
                   aria-hidden="true"
                   className={`absolute bottom-1.5 h-[3px] w-[3px] ${active ? 'bg-accent' : 'bg-text-muted/60'}`}

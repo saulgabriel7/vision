@@ -17,6 +17,7 @@ import {
   isWishlistNoPrice,
   parseYearMonth,
   resolveGoalType,
+  toFriendlyError,
 } from '../../utils';
 import { useData } from '../DataContext';
 import { useToast } from '../Toast';
@@ -148,7 +149,7 @@ export function MonthlyCheckinModal({
       );
       goToStep(3);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível distribuir.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível distribuir.'), 'danger');
     } finally {
       setBusy(false);
     }

@@ -39,12 +39,15 @@ import type {
   YearMonth,
 } from '../types';
 import {
+  addMonths,
   buildDemoGoals,
   closingDateForMonth,
   getPlanningReferenceMonth,
+  isGoalCompleted,
   isISODate,
   isMonetaryGoal,
   resolveGoalType,
+  toFriendlyError,
 } from '../utils';
 import { useAuth } from './AuthContext';
 import { useToast } from './Toast';
@@ -110,6 +113,7 @@ interface DataContextValue {
   updateGoal: (id: string, input: GoalInput, cover: CoverChange) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
   incrementGoalCount: (id: string, delta: number) => Promise<void>;
+  shiftGoalDeadline: (id: string, deltaMonths: number) => Promise<void>;
   toggleGoalCompleted: (id: string) => Promise<void>;
   toggleChecklistItem: (goalId: string, itemId: string) => Promise<void>;
   addTransactions: (inputs: TransactionInput[]) => Promise<FinancialTransaction[]>;
@@ -210,7 +214,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     reload()
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
+        setError(toFriendlyError(err, 'Não foi possível carregar seus dados no momento.'));
       })
       .finally(() => {
         setLoading(false);
@@ -278,9 +282,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (uploadedPath) {
           void storageService.removeGoalCover(uploadedPath).catch(() => undefined);
         }
-        const detail =
-          err instanceof Error ? err.message : 'Falha na geração automática da capa.';
-        notify(`Meta salva sem capa automática: ${detail}`, 'danger');
+        console.warn('[Vision] Geração automática de capa em segundo plano não concluída:', err);
       } finally {
         setGeneratingCoverGoalIds((prev) => {
           if (!prev.has(goalId)) return prev;
@@ -451,29 +453,74 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [goals, reload],
   );
 
+  const shiftGoalDeadline = useCallback(
+    async (id: string, deltaMonths: number) => {
+      const step = Math.trunc(deltaMonths);
+      if (!Number.isFinite(deltaMonths) || step === 0) return;
+
+      const existing = goals.find((g) => g.id === id);
+      if (!existing) return;
+
+      const prevGoals = goals;
+      const nextTargetDate = addMonths(existing.targetDate, step);
+
+      setGoals((current) =>
+        current.map((goal) =>
+          goal.id === id
+            ? {
+                ...goal,
+                targetDate: nextTargetDate,
+              }
+            : goal,
+        ),
+      );
+
+      try {
+        await goalsService.update(id, {
+          targetDate: nextTargetDate,
+        });
+        await reload();
+      } catch (err) {
+        setGoals(prevGoals);
+        throw err;
+      }
+    },
+    [goals, reload],
+  );
+
   const toggleGoalCompleted = useCallback(
     async (id: string) => {
       const existing = goals.find((g) => g.id === id);
       if (!existing) return;
 
       const type = resolveGoalType(existing);
-      if (type === 'financeiro' && existing.targetCents > 0) return;
+      const completedByProgress =
+        (type === 'financeiro' &&
+          existing.targetCents > 0 &&
+          existing.currentCents >= existing.targetCents) ||
+        (type === 'contador' &&
+          (existing.currentCount ?? 0) >= Math.max(1, existing.targetCount ?? 1));
+
+      if (completedByProgress && !existing.completedAt) {
+        return;
+      }
 
       const prevGoals = goals;
       const nowIso = new Date().toISOString();
+      const currentlyCompleted = isGoalCompleted(existing);
 
       let nextChecklist = existing.checklistItems;
       let nextCompletedAt: string | null;
 
       if (type === 'marco' && existing.checklistItems.length > 0) {
-        const allDone = existing.checklistItems.every((item) => item.done);
+        const shouldComplete = !currentlyCompleted;
         nextChecklist = existing.checklistItems.map((item) => ({
           ...item,
-          done: !allDone,
+          done: shouldComplete,
         }));
-        nextCompletedAt = allDone ? null : nowIso;
+        nextCompletedAt = shouldComplete ? nowIso : null;
       } else {
-        nextCompletedAt = existing.completedAt ? null : nowIso;
+        nextCompletedAt = currentlyCompleted ? null : nowIso;
       }
 
       setGoals((current) =>
@@ -720,6 +767,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updateGoal,
       deleteGoal,
       incrementGoalCount,
+      shiftGoalDeadline,
       toggleGoalCompleted,
       toggleChecklistItem,
       addTransactions,
@@ -742,6 +790,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updateGoal,
       deleteGoal,
       incrementGoalCount,
+      shiftGoalDeadline,
       toggleGoalCompleted,
       toggleChecklistItem,
       addTransactions,

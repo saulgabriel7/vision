@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { Check } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useImageUrl } from '../../hooks/useImageUrl';
 import type { GoalMetrics, VisionGoal } from '../../types';
 import {
@@ -27,6 +27,7 @@ interface GoalCardProps {
   onOpen: () => void;
   onAporte: () => void;
   onIncrementCount: () => Promise<void>;
+  onShiftDeadline: (deltaMonths: number) => Promise<void>;
   onToggleCompleted: () => Promise<void>;
 }
 
@@ -38,6 +39,7 @@ export function GoalCard({
   onOpen,
   onAporte,
   onIncrementCount,
+  onShiftDeadline,
   onToggleCompleted,
 }: GoalCardProps) {
   const { generatingCoverGoalIds } = useData();
@@ -49,6 +51,13 @@ export function GoalCard({
   const wishlistNoPrice = isWishlistNoPrice(goal);
   const completed = isGoalCompleted(goal);
   const checklist = getChecklistProgress(goal);
+  const completedByProgress =
+    (goalType === 'financeiro' &&
+      goal.targetCents > 0 &&
+      goal.currentCents >= goal.targetCents) ||
+    (goalType === 'contador' &&
+      (goal.currentCount ?? 0) >= Math.max(1, goal.targetCount ?? 1));
+  const completionLocked = completed && completedByProgress && !goal.completedAt;
 
   const runQuickAction = async (fn: () => Promise<void>) => {
     if (actionBusy) return;
@@ -137,7 +146,7 @@ export function GoalCard({
         </div>
       </button>
 
-      <div className="mt-auto space-y-3 px-4 pb-4 pt-5">
+      <div className="mt-auto space-y-3 px-4 pb-3.5 pt-5">
         <ProgressBar percent={metrics.progressPercent} label={`Progresso de ${goal.title}`} />
 
         {goalType === 'contador' ? (
@@ -157,15 +166,17 @@ export function GoalCard({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void runQuickAction(onIncrementCount)}
-              disabled={actionBusy}
-              aria-label={`Incrementar progresso de ${goal.title}`}
-              className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 font-mono text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent disabled:opacity-50 tabular-nums"
-            >
-              +1
-            </button>
+            {!completed && (
+              <button
+                type="button"
+                onClick={() => void runQuickAction(onIncrementCount)}
+                disabled={actionBusy}
+                aria-label={`Incrementar progresso de ${goal.title}`}
+                className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 font-mono text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent disabled:opacity-50 tabular-nums"
+              >
+                +1
+              </button>
+            )}
           </div>
         ) : goalType === 'marco' ? (
           <div className="flex items-end justify-between gap-3">
@@ -186,26 +197,21 @@ export function GoalCard({
                     : 'Em andamento'}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void runQuickAction(onToggleCompleted)}
-              disabled={actionBusy}
-              aria-pressed={completed}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
-                completed
-                  ? 'border-milestone/50 bg-milestone/10 text-milestone hover:border-milestone'
-                  : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
-              }`}
-            >
-              {completed && <Check className="h-3.5 w-3.5" strokeWidth={1.75} />}
-              {completed ? 'Concluída' : 'Concluir'}
-            </button>
+            {checklist.total > 0 && !completed && (
+              <button
+                type="button"
+                onClick={onOpen}
+                className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent"
+              >
+                Etapas
+              </button>
+            )}
           </div>
         ) : wishlistNoPrice ? (
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
-                <span>{completed ? 'Adquirida' : 'Pendente'}</span>
+                <span>{completed ? 'Adquirida' : 'Aquisição'}</span>
                 <span className="text-text-hero tabular-nums">
                   {formatPercentPTBR(metrics.progressPercent)}
                 </span>
@@ -214,20 +220,6 @@ export function GoalCard({
                 {completed ? 'Meta conquistada' : 'Sem valor definido'}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void runQuickAction(onToggleCompleted)}
-              disabled={actionBusy}
-              aria-pressed={completed}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
-                completed
-                  ? 'border-milestone/50 bg-milestone/10 text-milestone hover:border-milestone'
-                  : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
-              }`}
-            >
-              {completed && <Check className="h-3.5 w-3.5" strokeWidth={1.75} />}
-              {completed ? 'Adquirida' : 'Marcar adquirida'}
-            </button>
           </div>
         ) : (
           <div className="flex items-end justify-between gap-3">
@@ -244,15 +236,74 @@ export function GoalCard({
                 <Money cents={goal.targetCents} className="text-text-muted" />
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onAporte}
-              className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent"
-            >
-              + Aportar
-            </button>
+            {!completed && (
+              <button
+                type="button"
+                onClick={onAporte}
+                className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent"
+              >
+                + Aportar
+              </button>
+            )}
           </div>
         )}
+
+        {/* Discreet hairline quick actions: Adiantar (-1 mês), Adiar (+1 mês) & Concluir */}
+        <div className="flex items-center justify-between gap-2 border-t border-border/80 pt-2.5">
+          <div
+            role="group"
+            aria-label={`Ajustar prazo de ${goal.title}`}
+            className="inline-flex items-center gap-1"
+          >
+            <button
+              type="button"
+              onClick={() => void runQuickAction(() => onShiftDeadline(-1))}
+              disabled={actionBusy}
+              title="Adiantar prazo em 1 mês (-1 mês)"
+              aria-label={`Adiantar prazo de ${goal.title} em 1 mês`}
+              className="inline-flex h-7 items-center gap-0.5 rounded-[6px] border border-transparent px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:border-border hover:bg-surface-elevated hover:text-text-hero disabled:opacity-40 tabular-nums"
+            >
+              <ChevronLeft aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+              <span>Adiantar</span>
+            </button>
+            <span aria-hidden="true" className="font-mono text-[10px] text-border">
+              /
+            </span>
+            <button
+              type="button"
+              onClick={() => void runQuickAction(() => onShiftDeadline(1))}
+              disabled={actionBusy}
+              title="Adiar prazo em 1 mês (+1 mês)"
+              aria-label={`Adiar prazo de ${goal.title} em 1 mês`}
+              className="inline-flex h-7 items-center gap-0.5 rounded-[6px] border border-transparent px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted transition-colors hover:border-border hover:bg-surface-elevated hover:text-text-hero disabled:opacity-40 tabular-nums"
+            >
+              <span>Adiar</span>
+              <ChevronRight aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void runQuickAction(onToggleCompleted)}
+            disabled={actionBusy || completionLocked}
+            aria-pressed={completed}
+            title={
+              completionLocked
+                ? 'Meta atingiu 100% do progresso'
+                : completed
+                  ? 'Reabrir meta'
+                  : 'Concluir meta'
+            }
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors disabled:opacity-60 ${
+              completed
+                ? 'border-milestone/45 bg-milestone/10 text-milestone hover:border-milestone'
+                : 'border-border bg-surface-elevated text-text-muted hover:border-accent hover:text-accent'
+            }`}
+          >
+            <Check aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+            <span>{completed ? 'Concluída' : 'Concluir'}</span>
+          </button>
+        </div>
       </div>
     </motion.article>
   );

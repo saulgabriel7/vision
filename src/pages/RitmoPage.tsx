@@ -1,14 +1,13 @@
 /**
- * Vision — Ritmo Page (Linha do Tempo anual)
+ * Vision — Ritmo Page (Mapa Anual de Faturamento & Meses Mais Movimentados)
  * Author: saulgabriel
  */
 
 import { useMemo, useState } from 'react';
-import { AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp, useData } from '../components';
 import {
   Money,
-  PaceBadge,
   PageHeader,
   PageTransition,
   SectionLabel,
@@ -16,113 +15,61 @@ import {
   iconButton,
   monoLabel,
 } from '../components/ui';
-import type { GoalMetrics, GoalProjection, VisionGoal, YearMonth } from '../types';
+import type { YearMonth } from '../types';
 import {
-  MONTHS_PT_BR,
-  calculateAverageMonthlyAvailable,
-  calculateConsolidatedProgress2027,
-  calculateGoalMetrics,
-  calculateGoalProjection,
-  calculateMonthlyCashflow2027,
-  formatGoalIndex,
-  formatMonthYear,
-  formatMonthsDelta,
-  getYearEndMonth,
-  getYearStartMonth,
-  isMonetaryGoal,
-  monthDiff,
+  calculateAnnualRevenueSummary,
+  formatCentsBRL,
+  formatPercentPTBR,
+  formatYearMonth,
   parseYearMonth,
 } from '../utils';
 
-interface TimelineRow {
-  goal: VisionGoal;
-  position: number;
-  metrics: GoalMetrics;
-  projection: GoalProjection;
-}
-
-const PACE_SOURCE_LABEL: Record<GoalProjection['source'], string> = {
-  historico: 'média real',
-  planejado: 'planejado',
-  nenhum: 'sem ritmo',
-};
-
-function clampMonthIndex(ym: YearMonth, year: number): number {
-  const diff = monthDiff(getYearStartMonth(year), ym);
-  return Math.min(11, Math.max(0, diff));
-}
-
 export function RitmoPage() {
-  const { setActiveTab } = useApp();
-  const { goals, transactions, loading, error, referenceMonth } = useData();
-  const refParsed = parseYearMonth(referenceMonth);
-  const [selectedYear, setSelectedYear] = useState<number>(() => refParsed.year);
+  const { selectedCaixaMonth, openCaixaMonth, privacyMode } = useApp();
+  const { transactions, loading, error, referenceMonth } = useData();
+  const initialYear = parseYearMonth(selectedCaixaMonth).year;
+  const [selectedYear, setSelectedYear] = useState<number>(() => initialYear);
+  const [hoveredMonth, setHoveredMonth] = useState<YearMonth | null>(null);
 
-  const yearStart = getYearStartMonth(selectedYear);
-  const yearEnd = getYearEndMonth(selectedYear);
-
-  const activeGoals = useMemo(() => goals.filter((g) => !g.archived), [goals]);
-  const monetaryGoals = useMemo(
-    () => activeGoals.filter(isMonetaryGoal),
-    [activeGoals],
-  );
-  const nonFinancialCount = activeGoals.length - monetaryGoals.length;
-  const summary = useMemo(
-    () => calculateConsolidatedProgress2027(activeGoals, referenceMonth),
-    [activeGoals, referenceMonth],
-  );
-  const cashflow = useMemo(
-    () => calculateMonthlyCashflow2027(transactions, selectedYear),
+  const revenue = useMemo(
+    () => calculateAnnualRevenueSummary(transactions, selectedYear),
     [transactions, selectedYear],
   );
-  const averageAvailable = useMemo(
-    () => calculateAverageMonthlyAvailable(cashflow),
-    [cashflow],
+
+  const refParsed = parseYearMonth(referenceMonth);
+  const fallbackMonthIndex =
+    selectedYear === refParsed.year ? Math.min(11, Math.max(0, refParsed.month - 1)) : 0;
+
+  const inspectedMonth = useMemo(() => {
+    if (hoveredMonth) {
+      const found = revenue.months.find((m) => m.month === hoveredMonth);
+      if (found) return found;
+    }
+    return revenue.busiestMonth ?? revenue.months[fallbackMonthIndex] ?? revenue.months[0]!;
+  }, [hoveredMonth, revenue, fallbackMonthIndex]);
+
+  const changeYear = (delta: number) => {
+    setHoveredMonth(null);
+    setSelectedYear((y) => y + delta);
+  };
+
+  const defaultMonthForYear = formatYearMonth(
+    selectedYear,
+    selectedYear === refParsed.year ? refParsed.month : 1,
   );
-
-  const rows: TimelineRow[] = useMemo(
-    () =>
-      monetaryGoals.map((goal, index) => ({
-        goal,
-        position: index + 1,
-        metrics: calculateGoalMetrics(goal, referenceMonth),
-        projection: calculateGoalProjection(goal, transactions, referenceMonth, selectedYear),
-      })),
-    [monetaryGoals, transactions, referenceMonth, selectedYear],
-  );
-
-  const requiredMonthly = summary.totalRequiredMonthlyCents;
-  const hasCashflowData = averageAvailable.monthsWithData > 0;
-  const deficitCents =
-    hasCashflowData && requiredMonthly > averageAvailable.averageCents
-      ? requiredMonthly - averageAvailable.averageCents
-      : 0;
-  const showCapacityAlert = monetaryGoals.length > 0 && deficitCents > 0;
-
-  const refIndex = selectedYear === refParsed.year ? refParsed.month - 1 : -1;
-  const completedMonetaryCount = rows.filter((r) => r.projection.completed).length;
-  const closingWithinYear = rows.filter(
-    (r) => !r.projection.completed && r.projection.withinHorizon,
-  ).length;
-  const afterYearCount = rows.filter(
-    (r) =>
-      !r.projection.completed &&
-      r.projection.completionMonth !== null &&
-      !r.projection.withinHorizon,
-  ).length;
 
   return (
     <PageTransition>
       <PageHeader
         indexLabel="03 / 04"
         sectionCode="RITMO"
-        title={`Ritmo Financeiro ${selectedYear}`}
-        subtitle="Quando cada meta com valor em R$ fecha no seu ritmo atual de aportes."
+        title={`Ritmo ${selectedYear}`}
+        subtitle="Acompanhe os meses mais movimentados do ano, a distribuição de entradas de janeiro a dezembro e a evolução do seu faturamento."
         actions={
           <div className="flex items-center gap-1.5" role="group" aria-label="Selecionar ano">
             <button
               type="button"
-              onClick={() => setSelectedYear((y) => y - 1)}
+              onClick={() => changeYear(-1)}
               aria-label={`Ver ano ${selectedYear - 1}`}
               className={iconButton}
             >
@@ -133,7 +80,7 @@ export function RitmoPage() {
             </span>
             <button
               type="button"
-              onClick={() => setSelectedYear((y) => y + 1)}
+              onClick={() => changeYear(1)}
               aria-label={`Ver ano ${selectedYear + 1}`}
               className={iconButton}
             >
@@ -149,389 +96,359 @@ export function RitmoPage() {
         </p>
       )}
 
-      {/* Sober capacity alert when required monthly contributions exceed average available cash */}
-      {showCapacityAlert && (
-        <aside
-          role="status"
-          className="flex flex-col gap-4 rounded-[8px] border border-danger/30 bg-surface px-5 py-4 sm:flex-row sm:items-start sm:justify-between"
-        >
-          <div className="flex items-start gap-3">
-            <AlertCircle
-              aria-hidden="true"
-              className="mt-0.5 h-4 w-4 shrink-0 text-danger"
-              strokeWidth={1.75}
-            />
-            <div className="space-y-1">
-              <div className="font-mono text-[11px] uppercase tracking-[0.12em] text-danger">
-                Pressão no ritmo mensal
-              </div>
-              <p className="text-sm leading-relaxed text-text-hero">
-                A soma dos aportes mensais necessários (
-                <Money cents={requiredMonthly} className="text-text-hero" />
-                /mês) supera em{' '}
-                <Money cents={deficitCents} className="text-danger" />
-                /mês a média disponível no seu fluxo de caixa (
-                <Money cents={averageAvailable.averageCents} className="text-text-hero" />
-                /mês em {averageAvailable.monthsWithData}{' '}
-                {averageAvailable.monthsWithData === 1 ? 'mês' : 'meses'} com registros).
-              </p>
-              <p className="text-xs text-text-muted">
-                Considere ajustar prazos no Board ou rever despesas variáveis no Caixa para
-                manter o plano sustentável.
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 gap-2 sm:pl-4">
-            <button
-              type="button"
-              onClick={() => setActiveTab('caixa')}
-              className={buttonClass('secondary', 'sm')}
-            >
-              Revisar Caixa
-            </button>
-          </div>
-        </aside>
-      )}
-
-      {/* Summary strip */}
+      {/* Synthesis Strip (3 editorial metrics) */}
       <section
-        aria-label="Resumo de ritmo e capacidade"
+        aria-label={`Síntese de faturamento de ${selectedYear}`}
         className="overflow-hidden rounded-[8px] border border-border bg-surface"
       >
         <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
           <div className="bg-surface px-5 py-5">
-            <div className={monoLabel}>Aportes necessários</div>
+            <div className={monoLabel}>Total faturado em {selectedYear}</div>
             <div className="mt-2.5 text-2xl font-medium tracking-tight text-text-hero">
-              <Money cents={requiredMonthly} />
-              <span className="ml-1 font-mono text-sm font-normal text-text-muted">/mês</span>
+              <Money cents={revenue.totalIncomeCents} />
             </div>
-            <p className="mt-1.5 text-xs text-text-muted">
-              Soma pelas datas-alvo de {String(monetaryGoals.length).padStart(2, '0')}{' '}
-              {monetaryGoals.length === 1 ? 'meta financeira' : 'metas financeiras'}
-              {nonFinancialCount > 0 ? ` · ${nonFinancialCount} no Board` : ''}
+            <p className="mt-1.5 text-xs text-text-muted tabular-nums">
+              {revenue.totalEntryCount > 0
+                ? `${String(revenue.totalEntryCount).padStart(2, '0')} ${revenue.totalEntryCount === 1 ? 'entrada registrada' : 'entradas registradas'} no ano`
+                : `Nenhuma entrada registrada em ${selectedYear}`}
             </p>
           </div>
 
           <div className="bg-surface px-5 py-5">
-            <div className={monoLabel}>Média disponível no Caixa</div>
-            <div
-              className={`mt-2.5 text-2xl font-medium tracking-tight ${
-                showCapacityAlert ? 'text-danger' : 'text-text-hero'
-              }`}
-            >
-              {hasCashflowData ? (
+            <div className={monoLabel}>Mês mais movimentado</div>
+            {revenue.busiestMonth ? (
+              <>
+                <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <span className="font-serif text-2xl leading-none text-text-hero">
+                    {revenue.busiestMonth.fullLabel}
+                  </span>
+                  <Money
+                    cents={revenue.busiestMonth.incomeCents}
+                    className="text-base font-medium text-milestone"
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-text-muted tabular-nums">
+                  {revenue.busiestMonth.entryCount}{' '}
+                  {revenue.busiestMonth.entryCount === 1 ? 'entrada' : 'entradas'} ·{' '}
+                  {formatPercentPTBR(revenue.busiestMonth.shareOfYearPercent)} do faturamento anual
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="mt-2.5 font-mono text-lg text-text-muted">Sem registros</div>
+                <p className="mt-1.5 text-xs text-text-muted">
+                  Registre entradas no Caixa para destacar o pico do ano
+                </p>
+              </>
+            )}
+          </div>
+
+          <div className="bg-surface px-5 py-5">
+            <div className={monoLabel}>Média mensal</div>
+            <div className="mt-2.5 text-2xl font-medium tracking-tight text-text-hero">
+              {revenue.monthsWithIncome > 0 ? (
                 <>
-                  <Money cents={averageAvailable.averageCents} />
+                  <Money cents={revenue.averageMonthlyCents} />
                   <span className="ml-1 font-mono text-sm font-normal text-text-muted">/mês</span>
                 </>
               ) : (
-                <span className="font-mono text-lg text-text-muted">Sem registros</span>
+                <Money cents={0} />
               )}
             </div>
-            <p className="mt-1.5 text-xs text-text-muted">
-              {hasCashflowData
-                ? `Baseada em ${averageAvailable.monthsWithData} ${averageAvailable.monthsWithData === 1 ? 'mês' : 'meses'} com entradas ou saídas`
-                : 'Lance entradas e saídas no Caixa para comparar'}
-            </p>
-          </div>
-
-          <div className="bg-surface px-5 py-5">
-            <div className={monoLabel}>Fechamento projetado</div>
-            <div className="mt-2.5 font-mono text-2xl font-medium tracking-tight text-text-hero tabular-nums">
-              {String(closingWithinYear + completedMonetaryCount).padStart(2, '0')}
-              <span className="text-text-muted"> / </span>
-              {String(monetaryGoals.length).padStart(2, '0')}
-            </div>
-            <p className="mt-1.5 text-xs text-text-muted">
-              {afterYearCount > 0
-                ? `${afterYearCount} ${afterYearCount === 1 ? 'meta passa' : 'metas passam'} de dez/${selectedYear} no ritmo atual`
-                : monetaryGoals.length === 0
-                  ? 'Nenhuma meta financeira cadastrada'
-                  : `Projeção dentro do horizonte de ${selectedYear}`}
+            <p className="mt-1.5 text-xs text-text-muted tabular-nums">
+              {revenue.monthsWithIncome > 0
+                ? `Média nos ${revenue.monthsWithIncome} ${revenue.monthsWithIncome === 1 ? 'mês com faturamento' : 'meses com faturamento'}`
+                : 'Considera apenas meses com faturamento'}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Main annual Timeline */}
       {loading ? (
         <div className="h-64 animate-pulse rounded-[8px] border border-border bg-surface" />
-      ) : rows.length === 0 ? (
-        <div className="relative overflow-hidden rounded-[8px] border border-border bg-surface px-6 py-16 text-center">
-          <span aria-hidden="true" className="absolute left-4 top-3 font-mono text-xs text-text-muted/70">
-            +
-          </span>
-          <span aria-hidden="true" className="absolute right-4 top-3 font-mono text-xs text-text-muted/70">
-            +
-          </span>
-          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-text-muted">
-            Jan — Dez {selectedYear}
-          </p>
-          <h2 className="mt-3 font-serif text-3xl text-text-hero sm:text-4xl">
-            Nenhuma meta financeira na linha do tempo.
-          </h2>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-text-muted">
-            {nonFinancialCount > 0
-              ? `Suas ${nonFinancialCount} ${nonFinancialCount === 1 ? 'meta não financeira segue' : 'metas não financeiras seguem'} acompanhadas no Board. Crie uma meta com valor em R$ para projetá-la aqui.`
-              : 'Crie suas metas financeiras no Vision Board para visualizar em qual mês cada uma fecha conforme seus aportes reais ou planejados.'}
-          </p>
-          <div className="mt-7">
-            <button
-              type="button"
-              onClick={() => setActiveTab('board')}
-              className={buttonClass('primary')}
-            >
-              Ir para o Board
-            </button>
-          </div>
-        </div>
       ) : (
-        <section
-          aria-label={`Projeção mensal de Jan a Dez ${selectedYear}`}
-          className="overflow-hidden rounded-[8px] border border-border bg-surface"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-            <SectionLabel>Projeção Jan — Dez {selectedYear}</SectionLabel>
-            <div className="flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-[2px] bg-accent" />
-                Projeção atual
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="inline-block h-2.5 w-[2px] bg-text-hero/70"
-                />
-                Prazo
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-[2px] bg-milestone" />
-                Concluída
-              </span>
+        <>
+          {/* Visual Map Jan — Dez (12 editorial bars) */}
+          <section
+            aria-label={`Mapa visual de faturamento Jan a Dez ${selectedYear}`}
+            className="overflow-hidden rounded-[8px] border border-border bg-surface"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+              <SectionLabel>Mapa Jan — Dez {selectedYear}</SectionLabel>
+              <div className="flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-[2px] bg-milestone" />
+                  Top 01
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-[2px] bg-accent" />
+                  Top 02–03
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-2 w-2 rounded-[2px] bg-text-muted/35"
+                  />
+                  Demais meses
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <div className="min-w-[780px]">
-              {/* Column header: Meta + Jan..Dez */}
-              <div className="grid grid-cols-[240px_minmax(0,1fr)] border-b border-border bg-bg-subtle/60">
-                <div className="flex items-center justify-between px-5 py-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
-                  <span>Meta</span>
-                  <span>Ritmo</span>
-                </div>
-                <div className="grid grid-cols-12 border-l border-border">
-                  {MONTHS_PT_BR.map((m, idx) => {
-                    const isRef = idx === refIndex;
-                    return (
+            {/* 12-bar grid */}
+            <div
+              className="grid grid-cols-12 gap-px bg-border"
+              onMouseLeave={() => setHoveredMonth(null)}
+            >
+              {revenue.months.map((item) => {
+                const isTop1 = item.rank === 1;
+                const isTop2Or3 = item.rank === 2 || item.rank === 3;
+                const isTop3 = isTop1 || isTop2Or3;
+                const isInspected = inspectedMonth.month === item.month;
+                const ratioPercent =
+                  item.incomeCents > 0 && revenue.maxMonthIncomeCents > 0
+                    ? Math.max(8, Math.round((item.incomeCents / revenue.maxMonthIncomeCents) * 100))
+                    : 0;
+
+                const barColor = isTop1
+                  ? 'bg-milestone'
+                  : isTop2Or3
+                    ? 'bg-accent'
+                    : item.incomeCents > 0
+                      ? 'bg-text-muted/35 group-hover:bg-text-muted/55'
+                      : 'bg-border';
+
+                const ariaSummary = `${item.fullLabel} ${selectedYear}: ${formatCentsBRL(item.incomeCents, { privacyMode })}, ${item.entryCount} ${item.entryCount === 1 ? 'entrada' : 'entradas'}. Abrir no Caixa.`;
+
+                return (
+                  <button
+                    key={item.month}
+                    type="button"
+                    onClick={() => openCaixaMonth(item.month)}
+                    onMouseEnter={() => setHoveredMonth(item.month)}
+                    onFocus={() => setHoveredMonth(item.month)}
+                    aria-label={ariaSummary}
+                    className={`group relative flex cursor-pointer flex-col items-center transition-colors focus:outline-none ${
+                      isInspected ? 'bg-bg-subtle/65' : 'bg-surface hover:bg-bg-subtle/45'
+                    }`}
+                  >
+                    {/* Top rank badge */}
+                    <div className="flex h-7 w-full items-center justify-center pt-1 font-mono text-[9px] uppercase tracking-[0.06em] sm:text-[10px] tabular-nums">
+                      {isTop3 ? (
+                        <span
+                          className={
+                            isTop1 ? 'font-medium text-milestone' : 'font-medium text-accent'
+                          }
+                        >
+                          {String(item.rank).padStart(2, '0')}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* Vertical bar track with hairline guides */}
+                    <div className="relative flex h-36 w-full items-end justify-center px-1 pb-0 sm:h-44 sm:px-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-1/4 border-t border-dashed border-border/55"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-2/4 border-t border-dashed border-border/55"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-3/4 border-t border-dashed border-border/55"
+                      />
+
                       <div
-                        key={m.short}
-                        className={`relative border-l border-border/60 py-2.5 text-center font-mono text-[10px] uppercase tracking-[0.1em] first:border-l-0 tabular-nums ${
-                          isRef ? 'bg-accent/[0.06] text-accent font-medium' : 'text-text-muted'
+                        aria-hidden="true"
+                        className={`relative z-10 w-full max-w-[30px] rounded-t-[2px] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${barColor}`}
+                        style={{
+                          height: item.incomeCents > 0 ? `${ratioPercent}%` : '2px',
+                        }}
+                      />
+                    </div>
+
+                    {/* Bottom month label + entry count */}
+                    <div className="flex w-full flex-col items-center border-t border-border/80 py-2">
+                      <span
+                        className={`font-mono text-[10px] sm:text-xs tabular-nums ${
+                          isTop1
+                            ? 'font-medium text-milestone'
+                            : isTop2Or3
+                              ? 'font-medium text-accent'
+                              : isInspected
+                                ? 'font-medium text-text-hero'
+                                : 'text-text-muted group-hover:text-text-hero'
                         }`}
                       >
-                        {m.short}
-                      </div>
-                    );
-                  })}
-                </div>
+                        {item.shortLabel}
+                      </span>
+                      <span className="mt-0.5 hidden font-mono text-[9px] text-text-muted/80 tabular-nums sm:inline">
+                        {item.entryCount > 0 ? `${item.entryCount}x` : '—'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Interactive hover / footer readout */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-bg/45 px-5 py-3">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-text-hero tabular-nums">
+                  {inspectedMonth.fullLabel} {selectedYear}
+                </span>
+                {inspectedMonth.rank !== null && inspectedMonth.rank <= 3 && (
+                  <span
+                    className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] tabular-nums ${
+                      inspectedMonth.rank === 1
+                        ? 'border-milestone/45 text-milestone'
+                        : 'border-accent/35 text-accent'
+                    }`}
+                  >
+                    #{String(inspectedMonth.rank).padStart(2, '0')} mais movimentado
+                  </span>
+                )}
+                <Money
+                  cents={inspectedMonth.incomeCents}
+                  className="text-sm font-medium text-text-hero"
+                />
+                <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                  {inspectedMonth.entryCount}{' '}
+                  {inspectedMonth.entryCount === 1 ? 'entrada' : 'entradas'}
+                  {inspectedMonth.incomeCents > 0
+                    ? ` · ${formatPercentPTBR(inspectedMonth.shareOfYearPercent)} do ano`
+                    : ''}
+                </span>
               </div>
 
-              {/* Goal rows */}
-              <ul className="divide-y divide-border">
-                {rows.map(({ goal, position, metrics, projection }) => {
-                  const targetIdx = clampMonthIndex(goal.targetDate, selectedYear);
-                  const targetOutsideYear =
-                    monthDiff(goal.targetDate, yearEnd) < 0 ||
-                    monthDiff(yearStart, goal.targetDate) < 0;
-                  const startIdx = clampMonthIndex(
-                    monthDiff(goal.startDate, yearStart) > 0 ? yearStart : goal.startDate,
-                    selectedYear,
-                  );
+              <button
+                type="button"
+                onClick={() => openCaixaMonth(inspectedMonth.month)}
+                className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted transition-colors hover:text-accent"
+              >
+                <span>Abrir {inspectedMonth.shortLabel} no Caixa</span>
+                <ArrowUpRight aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            </div>
+          </section>
 
-                  const hasCompletion = projection.completionMonth !== null;
-                  const completionBeforeYear =
-                    hasCompletion && monthDiff(yearStart, projection.completionMonth!) < 0;
-                  const completionInYear =
-                    hasCompletion &&
-                    !completionBeforeYear &&
-                    monthDiff(projection.completionMonth!, yearEnd) >= 0;
-                  const completionIdx = hasCompletion
-                    ? clampMonthIndex(projection.completionMonth!, selectedYear)
-                    : -1;
-                  const barStart = Math.min(startIdx, hasCompletion ? completionIdx : startIdx);
-                  const barEnd = hasCompletion
-                    ? completionInYear
-                      ? completionIdx
-                      : completionBeforeYear
-                        ? 0
-                        : 11
-                    : targetIdx;
-                  const isLate =
-                    !projection.completed &&
-                    projection.monthsVsTarget !== null &&
-                    projection.monthsVsTarget > 0;
-                  const barColor = projection.completed
-                    ? 'bg-milestone'
-                    : isLate
-                      ? 'bg-danger/70'
-                      : 'bg-accent';
+          {/* Ranking: Meses mais movimentados */}
+          <section
+            aria-label="Ranking dos meses mais movimentados"
+            className="overflow-hidden rounded-[8px] border border-border bg-surface"
+          >
+            <div className="border-b border-border px-5 py-3.5">
+              <SectionLabel
+                aside={
+                  <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                    {String(revenue.rankedMonths.length).padStart(2, '0')}{' '}
+                    {revenue.rankedMonths.length === 1 ? 'mês com movimento' : 'meses com movimento'}
+                  </span>
+                }
+              >
+                Meses mais movimentados
+              </SectionLabel>
+            </div>
+
+            {revenue.rankedMonths.length === 0 ? (
+              <div className="px-6 py-14 text-center">
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">
+                  Sem movimentação em {selectedYear}
+                </p>
+                <h2 className="mt-2 font-serif text-2xl text-text-hero sm:text-3xl">
+                  Nenhum mês com faturamento registrado.
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-text-muted">
+                  Registre suas entradas na aba Caixa para visualizar o ranking dos meses mais
+                  movimentados do ano.
+                </p>
+                <div className="mt-6">
+                  <button
+                    type="button"
+                    onClick={() => openCaixaMonth(defaultMonthForYear)}
+                    className={buttonClass('primary')}
+                  >
+                    Registrar faturamento no Caixa
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <ol className="divide-y divide-border">
+                {revenue.rankedMonths.map((item, index) => {
+                  const position = String(index + 1).padStart(2, '0');
+                  const isFirst = index === 0;
+                  const isTopThree = index < 3;
+                  const relativeBarWidth =
+                    revenue.maxMonthIncomeCents > 0
+                      ? Math.max(4, Math.round((item.incomeCents / revenue.maxMonthIncomeCents) * 100))
+                      : 0;
 
                   return (
-                    <li
-                      key={goal.id}
-                      className="grid grid-cols-[240px_minmax(0,1fr)] transition-colors hover:bg-bg/50"
-                    >
-                      {/* Goal info column */}
-                      <div className="flex flex-col justify-between gap-2 px-5 py-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted tabular-nums">
-                              {formatGoalIndex(position, goal)}
+                    <li key={item.month}>
+                      <button
+                        type="button"
+                        onClick={() => openCaixaMonth(item.month)}
+                        aria-label={`${position}º: ${item.fullLabel}, ${item.entryCount} ${item.entryCount === 1 ? 'entrada' : 'entradas'}, ${formatPercentPTBR(item.shareOfYearPercent)} do ano`}
+                        className="grid w-full cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-bg-subtle/50 sm:grid-cols-[44px_minmax(0,1fr)_96px_auto] sm:gap-5"
+                      >
+                        <span
+                          className={`font-mono text-base font-medium tabular-nums sm:text-lg ${
+                            isFirst
+                              ? 'text-milestone'
+                              : isTopThree
+                                ? 'text-accent'
+                                : 'text-text-muted'
+                          }`}
+                        >
+                          {position}
+                        </span>
+
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                            <span className="font-serif text-xl leading-tight text-text-hero">
+                              {item.fullLabel}
+                            </span>
+                            <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                              {item.entryCount}{' '}
+                              {item.entryCount === 1 ? 'entrada' : 'entradas'}
                             </span>
                           </div>
-                          <div className="truncate font-serif text-xl leading-tight text-text-hero">
-                            {goal.title}
+                          <div aria-hidden="true" className="h-[3px] w-full bg-bg-subtle">
+                            <div
+                              className={`h-full ${
+                                isFirst
+                                  ? 'bg-milestone'
+                                  : isTopThree
+                                    ? 'bg-accent'
+                                    : 'bg-text-muted/40'
+                              }`}
+                              style={{ width: `${relativeBarWidth}%` }}
+                            />
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <PaceBadge status={metrics.status} />
-                          <span className="font-mono text-[10px] text-text-muted tabular-nums">
-                            {projection.completed ? (
-                              '100%'
-                            ) : projection.averageMonthlyCents > 0 ? (
-                              <>
-                                <Money cents={projection.averageMonthlyCents} />/mês ·{' '}
-                                {PACE_SOURCE_LABEL[projection.source]}
-                              </>
-                            ) : (
-                              'sem histórico'
-                            )}
+                        <span className="hidden text-right font-mono text-xs text-text-muted tabular-nums sm:inline">
+                          {formatPercentPTBR(item.shareOfYearPercent)}
+                        </span>
+
+                        <div className="flex flex-col items-end gap-0.5">
+                          <Money
+                            cents={item.incomeCents}
+                            className="text-sm font-medium text-text-hero sm:text-base"
+                          />
+                          <span className="font-mono text-[10px] text-text-muted tabular-nums sm:hidden">
+                            {formatPercentPTBR(item.shareOfYearPercent)} do ano
                           </span>
                         </div>
-                      </div>
-
-                      {/* 12-month grid */}
-                      <div className="flex flex-col justify-center border-l border-border">
-                        <div className="relative grid grid-cols-12 h-full min-h-[82px]">
-                          {/* Vertical month guides */}
-                          {MONTHS_PT_BR.map((m, idx) => (
-                            <div
-                              key={m.short}
-                              className={`border-l border-border/50 first:border-l-0 ${
-                                idx === refIndex ? 'bg-accent/[0.03]' : ''
-                              }`}
-                            />
-                          ))}
-
-                          {/* Horizontal projection span */}
-                          {(hasCompletion || !projection.completed) && (
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none absolute top-1/2 -translate-y-1/2 px-1.5"
-                              style={{
-                                left: `${(barStart / 12) * 100}%`,
-                                width: `${((Math.max(barStart, barEnd) - barStart + 1) / 12) * 100}%`,
-                              }}
-                            >
-                              {hasCompletion ? (
-                                <div className={`h-[6px] w-full rounded-[2px] ${barColor}`} />
-                              ) : (
-                                <div className="h-0 w-full border-t border-dashed border-text-muted/45" />
-                              )}
-                            </div>
-                          )}
-
-                          {/* Target deadline hairline marker */}
-                          {!targetOutsideYear && (
-                            <div
-                              title={`Prazo: ${formatMonthYear(goal.targetDate)}`}
-                              className="pointer-events-none absolute bottom-4 top-4 w-[2px] bg-text-hero/70"
-                              style={{
-                                left: `calc(${((targetIdx + 0.5) / 12) * 100}% - 1px)`,
-                              }}
-                            />
-                          )}
-
-                          {/* Projected completion marker */}
-                          {hasCompletion && completionInYear && (
-                            <div
-                              title={`Fecha em ${formatMonthYear(projection.completionMonth!)}`}
-                              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-                              style={{
-                                left: `${((completionIdx + 0.5) / 12) * 100}%`,
-                              }}
-                            >
-                              <span
-                                className={`block h-3.5 w-3.5 rounded-[3px] border-2 border-surface ${barColor}`}
-                              />
-                              <span
-                                className={`absolute left-1/2 top-5 -translate-x-1/2 whitespace-nowrap font-mono text-[10px] font-medium tabular-nums ${
-                                  projection.completed
-                                    ? 'text-milestone'
-                                    : isLate
-                                      ? 'text-danger'
-                                      : 'text-accent'
-                                }`}
-                              >
-                                {formatMonthYear(projection.completionMonth!)}
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Outside-year indicator pinned at Jan or Dec edge */}
-                          {hasCompletion && !completionInYear && (
-                            <div
-                              className={`absolute top-1/2 -translate-y-1/2 rounded-[4px] border bg-surface-elevated px-2 py-1 font-mono text-[10px] tabular-nums ${
-                                completionBeforeYear
-                                  ? 'left-2 border-milestone/40 text-milestone'
-                                  : 'right-2 border-danger/30 text-danger'
-                              }`}
-                              title={`Projeção fora de ${selectedYear}: ${formatMonthYear(projection.completionMonth!)}`}
-                            >
-                              {completionBeforeYear
-                                ? `← ${formatMonthYear(projection.completionMonth!)}`
-                                : `${formatMonthYear(projection.completionMonth!)} →`}
-                            </div>
-                          )}
-
-                          {/* No pace hint */}
-                          {!hasCompletion && !projection.completed && (
-                            <div className="absolute right-3 top-2 font-mono text-[10px] uppercase tracking-[0.08em] text-text-muted">
-                              Sem aportes ou valor planejado
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Subtle footer note per goal row */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-bg/30 px-3 py-1.5 font-mono text-[10px] text-text-muted tabular-nums">
-                          <span>
-                            {projection.completed ? (
-                              `Concluída em ${formatMonthYear(projection.completionMonth!)}`
-                            ) : projection.completionMonth ? (
-                              <>
-                                Fecha em{' '}
-                                <span className={isLate ? 'text-danger' : 'text-text-hero'}>
-                                  {formatMonthYear(projection.completionMonth)}
-                                </span>{' '}
-                                · {formatMonthsDelta(projection.monthsVsTarget ?? 0)}
-                              </>
-                            ) : (
-                              `Registre aportes ou defina valor planejado para projetar`
-                            )}
-                          </span>
-                          <span>
-                            Necessário: <Money cents={metrics.requiredMonthlyCents} />/mês
-                          </span>
-                        </div>
-                      </div>
+                      </button>
                     </li>
                   );
                 })}
-              </ul>
-            </div>
-          </div>
-        </section>
+              </ol>
+            )}
+          </section>
+        </>
       )}
     </PageTransition>
   );

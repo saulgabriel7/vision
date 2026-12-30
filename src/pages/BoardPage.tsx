@@ -27,9 +27,11 @@ import {
   monoLabel,
 } from '../components/ui';
 import {
+  addMonths,
   calculateConsolidatedProgress2027,
   calculateGoalMetrics,
   calculateRequiredMonthlyContribution,
+  formatMonthShort,
   getCategoryOption,
   getChecklistProgress,
   getYearEndMonth,
@@ -38,6 +40,7 @@ import {
   isWishlistNoPrice,
   parseYearMonth,
   resolveGoalType,
+  toFriendlyError,
 } from '../utils';
 import type { GoalMetrics, VisionGoal } from '../types';
 
@@ -91,6 +94,7 @@ export function BoardPage() {
     loadDemoGoals,
     removeDemoGoals,
     incrementGoalCount,
+    shiftGoalDeadline,
     toggleGoalCompleted,
   } = useData();
   const { notify } = useToast();
@@ -213,7 +217,7 @@ export function BoardPage() {
       await loadDemoGoals();
       notify('3 metas de demonstração carregadas, sem saldos pessoais.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao carregar demonstração.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível carregar a demonstração.'), 'danger');
     } finally {
       setDemoBusy(false);
     }
@@ -226,7 +230,7 @@ export function BoardPage() {
       setConfirmRemoveDemo(false);
       notify('Metas de demonstração removidas.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao remover demonstração.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível remover a demonstração.'), 'danger');
     } finally {
       setDemoBusy(false);
     }
@@ -247,7 +251,21 @@ export function BoardPage() {
         });
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao atualizar contador.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível atualizar o contador.'), 'danger');
+    }
+  };
+
+  const handleShiftDeadline = async (goal: VisionGoal, deltaMonths: number) => {
+    const nextTargetDate = addMonths(goal.targetDate, deltaMonths);
+    try {
+      await shiftGoalDeadline(goal.id, deltaMonths);
+      notify(
+        deltaMonths < 0
+          ? `Prazo adiantado para ${formatMonthShort(nextTargetDate)}.`
+          : `Prazo adiado para ${formatMonthShort(nextTargetDate)}.`,
+      );
+    } catch (err) {
+      notify(toFriendlyError(err, 'Não foi possível ajustar o prazo da meta.'), 'danger');
     }
   };
 
@@ -277,7 +295,7 @@ export function BoardPage() {
         });
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao atualizar meta.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível atualizar a meta.'), 'danger');
     }
   };
 
@@ -500,6 +518,7 @@ export function BoardPage() {
                     onOpen={() => setDrawer({ mode: 'edit', goalId: goal.id })}
                     onAporte={() => setAporteGoalId(goal.id)}
                     onIncrementCount={() => handleIncrementCount(goal)}
+                    onShiftDeadline={(delta) => handleShiftDeadline(goal, delta)}
                     onToggleCompleted={() => handleToggleCompleted(goal)}
                   />
                 );

@@ -16,10 +16,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { NavTabId, ThemeMode } from '../types';
+import type { NavTabId, ThemeMode, YearMonth } from '../types';
 import {
   PRIVACY_STORAGE_KEY,
   applyThemeToDOM,
+  getDefaultCashflowMonth,
   getStoredTheme,
   transitionTheme,
 } from '../utils';
@@ -44,6 +45,9 @@ interface AppContextValue {
   consumeBoardAction: () => void;
   activeTab: NavTabId;
   setActiveTab: (tab: NavTabId) => void;
+  selectedCaixaMonth: YearMonth;
+  setSelectedCaixaMonth: (month: YearMonth) => void;
+  openCaixaMonth: (month: YearMonth) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -83,6 +87,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pendingBoardAction, setPendingBoardAction] =
     useState<PendingBoardAction | null>(null);
   const [activeTab, setActiveTab] = useState<NavTabId>('board');
+  const [selectedCaixaMonth, setSelectedCaixaMonth] = useState<YearMonth>(
+    () => getDefaultCashflowMonth(),
+  );
 
   useEffect(() => {
     applyThemeToDOM(theme);
@@ -131,6 +138,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const consumeBoardAction = useCallback(() => {
     setPendingBoardAction(null);
+  }, []);
+
+  const openCaixaMonth = useCallback((month: YearMonth) => {
+    setSelectedCaixaMonth(month);
+    setActiveTab('caixa');
   }, []);
 
   // Global keyboard shortcuts:
@@ -182,6 +194,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       consumeBoardAction,
       activeTab,
       setActiveTab,
+      selectedCaixaMonth,
+      setSelectedCaixaMonth,
+      openCaixaMonth,
     }),
     [
       theme,
@@ -197,6 +212,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       triggerBoardAction,
       consumeBoardAction,
       activeTab,
+      selectedCaixaMonth,
+      openCaixaMonth,
     ],
   );
 

@@ -1,13 +1,13 @@
 /**
- * Vision — Caixa: month ledger with inline removal
+ * Vision — Caixa: monthly revenue & contributions list with inline removal
  * Author: saulgabriel
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { Trash2 } from 'lucide-react';
 import type { FinancialTransaction, VisionGoal } from '../../types';
-import { formatShortDate, getTransactionTypeMeta } from '../../utils';
+import { formatShortDate, toFriendlyError } from '../../utils';
 import { useData } from '../DataContext';
 import { useToast } from '../Toast';
 import { InlineConfirm, Money, SectionLabel } from '../ui';
@@ -23,7 +23,12 @@ export function TransactionList({ items, goals, monthLabel }: TransactionListPro
   const { notify } = useToast();
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const goalTitles = new Map(goals.map((g) => [g.id, g.title]));
+
+  const visibleItems = useMemo(
+    () => items.filter((item) => item.type === 'entrada' || item.type === 'aporte_meta'),
+    [items],
+  );
+  const goalTitles = useMemo(() => new Map(goals.map((g) => [g.id, g.title])), [goals]);
 
   const handleDelete = async (item: FinancialTransaction) => {
     setBusy(true);
@@ -33,40 +38,46 @@ export function TransactionList({ items, goals, monthLabel }: TransactionListPro
       notify(
         item.type === 'aporte_meta'
           ? 'Aporte removido e meta ajustada.'
-          : 'Lançamento removido.',
+          : 'Faturamento removido.',
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível remover.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível remover o registro.'), 'danger');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section aria-label={`Lançamentos de ${monthLabel}`} className="rounded-[8px] border border-border bg-surface">
+    <section
+      aria-label={`Registros de ${monthLabel}`}
+      className="rounded-[8px] border border-border bg-surface"
+    >
       <div className="border-b border-border px-5 py-3.5">
         <SectionLabel
           aside={
             <span className="font-mono text-[11px] text-text-muted tabular-nums">
-              {String(items.length).padStart(2, '0')} lançamentos
+              {String(visibleItems.length).padStart(2, '0')}{' '}
+              {visibleItems.length === 1 ? 'registro' : 'registros'}
             </span>
           }
         >
-          Livro-caixa · {monthLabel}
+          Entradas · {monthLabel}
         </SectionLabel>
       </div>
 
-      {items.length === 0 ? (
+      {visibleItems.length === 0 ? (
         <div className="px-5 py-12 text-center">
-          <p className="font-serif text-2xl text-text-hero">Nenhum lançamento neste mês.</p>
+          <p className="font-serif text-2xl text-text-hero">
+            Nenhum faturamento registrado em {monthLabel}.
+          </p>
           <p className="mx-auto mt-2 max-w-sm text-sm text-text-muted">
-            Registre entradas, saídas fixas e variáveis para conhecer a sobra real de {monthLabel}.
+            Informe o valor faturado no formulário ao lado para acompanhar a evolução do seu ano.
           </p>
         </div>
       ) : (
         <ul className="divide-y divide-border">
-          {items.map((item) => {
-            const meta = getTransactionTypeMeta(item.type);
+          {visibleItems.map((item) => {
+            const isEntrada = item.type === 'entrada';
             const goalTitle = item.goalId ? (goalTitles.get(item.goalId) ?? 'Meta removida') : null;
             return (
               <li key={item.id} className="px-5 py-3.5">
@@ -77,16 +88,15 @@ export function TransactionList({ items, goals, monthLabel }: TransactionListPro
                   <div className="min-w-0">
                     <p className="truncate text-sm text-text-hero">{item.description}</p>
                     <p className="mt-0.5 truncate font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
-                      {meta.shortLabel}
-                      {goalTitle ? ` · ${goalTitle}` : item.category ? ` · ${item.category}` : ''}
-                      {item.recurring ? ' · mensal' : ''}
+                      {isEntrada ? 'FATURAMENTO' : 'APORTE'}
+                      {goalTitle ? ` · ${goalTitle}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Money
                       cents={item.amountCents}
-                      sign={meta.sign > 0 ? 'plus' : 'minus'}
-                      className={`text-sm ${meta.sign > 0 ? 'text-accent' : 'text-text-hero'}`}
+                      sign={isEntrada ? 'plus' : undefined}
+                      className={`text-sm ${isEntrada ? 'text-accent' : 'text-text-hero'}`}
                     />
                     <button
                       type="button"
@@ -106,7 +116,7 @@ export function TransactionList({ items, goals, monthLabel }: TransactionListPro
                         message={
                           item.type === 'aporte_meta'
                             ? 'Remover este aporte? O acumulado da meta será reduzido.'
-                            : 'Remover este lançamento?'
+                            : 'Remover este registro de faturamento?'
                         }
                         confirmLabel="Remover"
                         onConfirm={() => handleDelete(item)}
