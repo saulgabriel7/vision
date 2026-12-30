@@ -7,7 +7,6 @@ import { requireSupabase } from '../lib/supabase';
 import type {
   GoalCategory,
   GoalChecklistItem,
-  GoalPriority,
   GoalType,
   VisionGoal,
   VisionGoalUpdate,
@@ -22,7 +21,6 @@ export interface CreateGoalPayload {
   title: string;
   goalType?: GoalType;
   category: GoalCategory;
-  priority: GoalPriority;
   targetCents: number;
   currentCents?: number;
   targetCount?: number;
@@ -33,13 +31,13 @@ export interface CreateGoalPayload {
   targetDate: YearMonth;
   coverImagePath?: string | null;
   motivationNote?: string | null;
+  referenceHtml?: string | null;
 }
 
 export interface UpdateGoalPayload {
   title?: string;
   goalType?: GoalType;
   category?: GoalCategory;
-  priority?: GoalPriority;
   targetCents?: number;
   currentCents?: number;
   targetCount?: number;
@@ -50,6 +48,7 @@ export interface UpdateGoalPayload {
   targetDate?: YearMonth;
   coverImagePath?: string | null;
   motivationNote?: string | null;
+  referenceHtml?: string | null;
   archived?: boolean;
 }
 
@@ -86,7 +85,6 @@ export const goalsService = {
         title: payload.title.trim(),
         goal_type: goalType,
         category: payload.category,
-        priority: payload.priority,
         target_amount_cents: targetCents,
         current_amount_cents: currentCents,
         target_count: targetCount,
@@ -97,6 +95,7 @@ export const goalsService = {
         target_date: payload.targetDate,
         cover_image_path: payload.coverImagePath ?? null,
         motivation_note: payload.motivationNote?.trim() || null,
+        reference_html: payload.referenceHtml?.trim() || null,
         milestones: [...MILESTONE_PERCENTS],
         archived: false,
       })
@@ -117,7 +116,6 @@ export const goalsService = {
     if (payload.title !== undefined) patch.title = payload.title.trim();
     if (payload.goalType !== undefined) patch.goal_type = payload.goalType;
     if (payload.category !== undefined) patch.category = payload.category;
-    if (payload.priority !== undefined) patch.priority = payload.priority;
     if (payload.targetCents !== undefined) {
       patch.target_amount_cents = Math.max(0, toIntegerCents(payload.targetCents));
     }
@@ -143,6 +141,9 @@ export const goalsService = {
     if (payload.coverImagePath !== undefined) patch.cover_image_path = payload.coverImagePath;
     if (payload.motivationNote !== undefined) {
       patch.motivation_note = payload.motivationNote?.trim() || null;
+    }
+    if (payload.referenceHtml !== undefined) {
+      patch.reference_html = payload.referenceHtml?.trim() || null;
     }
     if (payload.archived !== undefined) patch.archived = payload.archived;
 

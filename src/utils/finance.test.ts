@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import type { FinancialTransaction, VisionGoal } from '../types';
 import {
+  addMonths,
   allocateByWeights,
+  calculateAnnualRevenueSummary,
   calculateAverageMonthlyAvailable,
   calculateConsolidatedProgress2027,
   calculateGoalMetrics,
@@ -12,9 +14,13 @@ import {
   calculateMonthsRemaining,
   calculateRequiredMonthlyContribution,
   formatCentsBRL,
+  isGoalCompleted,
   isMonetaryGoal,
+  isZeroTargetFinancialGoal,
   parseBRLToCents,
 } from './finance';
+import { formatMonthShort } from './dates';
+import { toFriendlyError } from './errorMessages';
 import { computeFourByThreeGeometry } from '../db/imageCompression';
 import { normalizeGoal, normalizeTransaction } from '../db/repositories';
 
@@ -31,7 +37,6 @@ function makeGoal(overrides: Partial<VisionGoal> = {}): VisionGoal {
     checklistItems: [],
     startDate: '2027-01',
     targetDate: '2027-12',
-    priority: 'alta',
     order: 0,
     archived: false,
     createdAt: '2027-01-01T00:00:00.000Z',
@@ -419,6 +424,24 @@ describe('Vision — Financial Engine', () => {
     const wishAcquired = { ...wishNoPrice, completedAt: '2027-03-01T10:00:00.000Z' };
     expect(calculateGoalMetrics(wishAcquired, '2027-07').progressPercent).toBe(100);
     expect(calculateGoalMetrics(wishAcquired, '2027-07').status).toBe('Concluída');
+
+    const travelZeroValue = makeGoal({
+      id: 'travel_open_val',
+      title: 'Viagem para Lisboa',
+      goalType: 'financeiro',
+      category: 'viagem',
+      targetCents: 0,
+      currentCents: 0,
+    });
+    expect(isMonetaryGoal(travelZeroValue)).toBe(false);
+    expect(isZeroTargetFinancialGoal(travelZeroValue)).toBe(true);
+    expect(calculateGoalMetrics(travelZeroValue, '2027-07').progressPercent).toBe(0);
+    expect(calculateGoalMetrics(travelZeroValue, '2027-07').status).toBe('No ritmo');
+
+    const travelZeroDone = { ...travelZeroValue, completedAt: '2027-05-01T10:00:00.000Z' };
+    expect(isGoalCompleted(travelZeroDone)).toBe(true);
+    expect(calculateGoalMetrics(travelZeroDone, '2027-07').progressPercent).toBe(100);
+    expect(calculateGoalMetrics(travelZeroDone, '2027-07').status).toBe('Concluída');
   });
 
   it('isolates financial totals and projections from non-financial goals', () => {
@@ -477,7 +500,6 @@ describe('Vision — Financial Engine', () => {
       currentCents: 100_000,
       startDate: '2027-01',
       targetDate: '2027-12',
-      priority: 'alta',
       order: 0,
       archived: false,
       createdAt: '2027-01-01T00:00:00.000Z',
@@ -489,5 +511,146 @@ describe('Vision — Financial Engine', () => {
     expect(normalized.targetCount).toBe(1);
     expect(normalized.currentCount).toBe(0);
     expect(normalized.checklistItems).toEqual([]);
+  });
+
+  it('allows concluding any goal (including monetary) via completedAt and shifting deadlines', () => {
+    const partialFinancial = makeGoal({
+      id: 'fin_manual_close',
+      targetCents: 1_500_000,
+      currentCents: 300_000,
+      targetDate: '2026-10',
+      completedAt: '2026-10-15T12:00:00.000Z',
+    });
+
+    expect(isGoalCompleted(partialFinancial)).toBe(true);
+    const metrics = calculateGoalMetrics(partialFinancial, '2026-08');
+    expect(metrics.status).toBe('Concluída');
+    expect(metrics.progressPercent).toBe(100);
+    expect(metrics.remainingCents).toBe(0);
+    expect(metrics.requiredMonthlyCents).toBe(0);
+
+    const earlier = addMonths(partialFinancial.targetDate, -1);
+    const later = addMonths(partialFinancial.targetDate, 1);
+    expect(earlier).toBe('2026-09');
+    expect(later).toBe('2026-11');
+    expect(`Prazo adiantado para ${formatMonthShort(earlier)}.`).toBe(
+      'Prazo adiantado para Set 2026.',
+    );
+    expect(`Prazo adiado para ${formatMonthShort(later)}.`).toBe(
+      'Prazo adiado para Nov 2026.',
+    );
+  });
+
+  it('computes annual and monthly revenue summary, top busiest months, and shares ignoring expenses', () => {
+    const txs: FinancialTransaction[] = [
+      {
+        id: 'r1',
+        type: 'entrada',
+        amountCents: 800_000,
+        date: '2026-03-05',
+        month: '2026-03',
+        description: 'Faturamento · Março',
+        category: 'faturamento',
+        recurring: false,
+        createdAt: '2026-03-05T10:00:00Z',
+        updatedAt: '2026-03-05T10:00:00Z',
+      },
+      {
+        id: 'r2',
+        type: 'entrada',
+        amountCents: 400_000,
+        date: '2026-03-20',
+        month: '2026-03',
+        description: 'Projeto extra',
+        category: 'faturamento',
+        recurring: false,
+        createdAt: '2026-03-20T10:00:00Z',
+        updatedAt: '2026-03-20T10:00:00Z',
+      },
+      {
+        id: 'r3',
+        type: 'entrada',
+        amountCents: 600_000,
+        date: '2026-07-10',
+        month: '2026-07',
+        description: 'Faturamento · Julho',
+        category: 'faturamento',
+        recurring: false,
+        createdAt: '2026-07-10T10:00:00Z',
+        updatedAt: '2026-07-10T10:00:00Z',
+      },
+      {
+        id: 'r4',
+        type: 'entrada',
+        amountCents: 200_000,
+        date: '2026-11-12',
+        month: '2026-11',
+        description: 'Faturamento · Novembro',
+        category: 'faturamento',
+        recurring: false,
+        createdAt: '2026-11-12T10:00:00Z',
+        updatedAt: '2026-11-12T10:00:00Z',
+      },
+      {
+        id: 'legacy_exp',
+        type: 'saida_fixa',
+        amountCents: 950_000,
+        date: '2026-01-10',
+        month: '2026-01',
+        description: 'Despesa antiga',
+        category: 'moradia',
+        recurring: false,
+        createdAt: '2026-01-10T10:00:00Z',
+        updatedAt: '2026-01-10T10:00:00Z',
+      },
+    ];
+
+    const revenue = calculateAnnualRevenueSummary(txs, 2026);
+    expect(revenue.totalIncomeCents).toBe(2_000_000);
+    expect(revenue.totalEntryCount).toBe(4);
+    expect(revenue.monthsWithIncome).toBe(3);
+    expect(revenue.averageMonthlyCents).toBe(666_667);
+    expect(revenue.busiestMonth?.month).toBe('2026-03');
+    expect(revenue.busiestMonth?.fullLabel).toBe('Março');
+    expect(revenue.busiestMonth?.entryCount).toBe(2);
+    expect(revenue.busiestMonth?.shareOfYearPercent).toBe(60);
+    expect(revenue.rankedMonths.map((m) => [m.shortLabel, m.rank])).toEqual([
+      ['Mar', 1],
+      ['Jul', 2],
+      ['Nov', 3],
+    ]);
+  });
+
+  it('translates technical HTTP, network, RLS, JWT, and Cloudflare errors into calm pt-BR messages', () => {
+    expect(toFriendlyError(new TypeError('Failed to fetch'), 'Erro padrão.')).toBe(
+      'Sem conexão no momento. Verifique sua internet e tente novamente.',
+    );
+    expect(
+      toFriendlyError(
+        new Error('Falha ao atualizar meta: new row violates row-level security policy for table "vision_goals"'),
+        'Não foi possível salvar.',
+      ),
+    ).toBe('Não foi possível concluir esta ação por permissão de acesso.');
+    expect(
+      toFriendlyError(
+        new Error('PGRST301: JWT expired at 2026-12-30'),
+        'Não foi possível carregar.',
+      ),
+    ).toBe('Sua sessão expirou. Entre novamente para continuar.');
+    expect(
+      toFriendlyError(
+        new Error('Endpoint /api/generate-cover indisponível neste ambiente (use vercel dev).'),
+        'Falha na capa.',
+      ),
+    ).toBe('Não foi possível gerar a capa agora. Tente novamente em instantes.');
+    expect(
+      toFriendlyError(
+        new Error('Falha ao criar meta: duplicate key value violates unique constraint "vision_goals_pkey"'),
+        'Não foi possível criar a meta.',
+      ),
+    ).toBe('Não foi possível criar a meta.');
+    expect(toFriendlyError(new Error('Data inválida para o lançamento.'), 'Fallback.')).toBe(
+      'Data inválida para o lançamento.',
+    );
   });
 });

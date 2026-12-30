@@ -12,6 +12,7 @@ interface GoalCoverProps {
   alt?: string;
   generating?: boolean;
   compact?: boolean;
+  zoomOnHover?: boolean;
 }
 
 export function GoalCover({
@@ -20,6 +21,7 @@ export function GoalCover({
   alt = '',
   generating = false,
   compact = false,
+  zoomOnHover = false,
 }: GoalCoverProps) {
   return (
     <div className="relative aspect-[4/3] w-full overflow-hidden bg-bg-subtle">
@@ -30,7 +32,11 @@ export function GoalCover({
           draggable={false}
           loading="lazy"
           decoding="async"
-          className="h-full w-full object-cover"
+          className={`h-full w-full object-cover ${
+            zoomOnHover
+              ? 'transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.025]'
+              : ''
+          }`}
         />
       ) : (
         <ConstructionPlaceholder

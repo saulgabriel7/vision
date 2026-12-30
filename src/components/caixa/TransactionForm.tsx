@@ -1,54 +1,49 @@
 /**
- * Vision — Caixa: quick entry form (explicit draft)
+ * Vision — Caixa: ultra-fast revenue entry form (+ discreet goal contribution toggle)
  * Author: saulgabriel
  */
 
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import type { TransactionType, VisionGoal, YearMonth } from '../../types';
+import type { VisionGoal, YearMonth } from '../../types';
 import {
-  TRANSACTION_TYPE_OPTIONS,
-  addMonths,
-  dateInMonth,
+  MONTHS_PT_BR,
   daysInMonth,
   defaultDateForMonth,
   formatMonthShort,
-  getTransactionTypeMeta,
-  getYearEndMonth,
   isISODate,
-  monthDiff,
   monthOfDate,
   parseYearMonth,
+  toFriendlyError,
 } from '../../utils';
 import { useData, type TransactionInput } from '../DataContext';
 import { useToast } from '../Toast';
-import { DatePicker, Field, MoneyInput, SectionLabel, SelectBox, buttonClass, inputClass } from '../ui';
+import {
+  DatePicker,
+  Field,
+  MoneyInput,
+  SectionLabel,
+  SelectBox,
+  buttonClass,
+  inputClass,
+} from '../ui';
+
+type EntryMode = 'entrada' | 'aporte_meta';
 
 interface FormDraft {
-  type: TransactionType;
+  mode: EntryMode;
   description: string;
   amountCents: number;
   date: string;
-  category: string;
   goalId: string;
-  replicate: boolean;
 }
 
-const CATEGORY_SUGGESTIONS: Record<TransactionType, string[]> = {
-  entrada: ['renda', 'freelance', 'rendimentos', 'reembolso'],
-  saida_fixa: ['moradia', 'contas', 'assinaturas', 'saúde', 'educação'],
-  saida_variavel: ['mercado', 'transporte', 'lazer', 'restaurantes', 'compras'],
-  aporte_meta: ['aporte'],
-};
-
-function emptyDraft(month: YearMonth, type: TransactionType = 'entrada'): FormDraft {
+function emptyDraft(month: YearMonth, mode: EntryMode = 'entrada'): FormDraft {
   return {
-    type,
+    mode,
     description: '',
     amountCents: 0,
     date: defaultDateForMonth(month),
-    category: '',
     goalId: '',
-    replicate: false,
   };
 }
 
@@ -60,12 +55,17 @@ interface TransactionFormProps {
 export function TransactionForm({ month, goals }: TransactionFormProps) {
   const { addTransactions } = useData();
   const { notify } = useToast();
-  const ids = { desc: useId(), amount: useId(), date: useId(), category: useId(), goal: useId(), list: useId() };
+  const ids = {
+    desc: useId(),
+    amount: useId(),
+    date: useId(),
+    goal: useId(),
+  };
   const [draft, setDraft] = useState<FormDraft>(() => emptyDraft(month));
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Keep the draft date inside the selected month
+  // Keep the draft date aligned with the selected month
   useEffect(() => {
     setDraft((prev) =>
       monthOfDate(prev.date) === month ? prev : { ...prev, date: defaultDateForMonth(month) },
@@ -75,30 +75,29 @@ export function TransactionForm({ month, goals }: TransactionFormProps) {
   const update = <K extends keyof FormDraft>(key: K, value: FormDraft[K]) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
 
-  const isAporte = draft.type === 'aporte_meta';
-  const canReplicate = draft.type === 'entrada' || draft.type === 'saida_fixa';
+  const isAporte = draft.mode === 'aporte_meta';
+  const entryMonth = isISODate(draft.date) ? monthOfDate(draft.date) : month;
+  const monthFullLabel =
+    MONTHS_PT_BR[parseYearMonth(entryMonth).month - 1]?.full ?? entryMonth;
+  const defaultRevenueDescription = `Faturamento · ${monthFullLabel}`;
+
   const pristine =
-    draft.description === '' &&
-    draft.amountCents === 0 &&
-    draft.category === '' &&
-    draft.goalId === '' &&
-    !draft.replicate;
+    draft.description === '' && draft.amountCents === 0 && draft.goalId === '';
 
   const errors = {
     amount: draft.amountCents > 0 ? null : 'Informe um valor maior que zero.',
-    description: isAporte || draft.description.trim() ? null : 'Descreva o lançamento.',
     goal: !isAporte || draft.goalId ? null : 'Escolha a meta que recebe o aporte.',
     date: !isISODate(draft.date) ? 'Informe uma data válida.' : null,
   };
   const hasErrors = Object.values(errors).some(Boolean);
 
-  const entryMonth = isISODate(draft.date) ? monthOfDate(draft.date) : month;
-  const entryYear = parseYearMonth(entryMonth).year;
-  const entryYearEnd = getYearEndMonth(entryYear);
-  const replicateCount =
-    canReplicate && draft.replicate && isISODate(draft.date)
-      ? Math.max(0, monthDiff(entryMonth, entryYearEnd))
-      : 0;
+  const toggleAporteMode = () => {
+    setDraft((prev) => ({
+      ...prev,
+      mode: prev.mode === 'aporte_meta' ? 'entrada' : 'aporte_meta',
+    }));
+    setShowErrors(false);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -106,127 +105,91 @@ export function TransactionForm({ month, goals }: TransactionFormProps) {
       setShowErrors(true);
       return;
     }
-    const meta = getTransactionTypeMeta(draft.type);
+
     const goal = goals.find((g) => g.id === draft.goalId);
-    const base: TransactionInput = {
-      type: draft.type,
+    const fallbackDescription = isAporte
+      ? `Aporte · ${goal?.title ?? 'Meta'}`
+      : defaultRevenueDescription;
+
+    const input: TransactionInput = {
+      type: draft.mode,
       amountCents: draft.amountCents,
       date: draft.date,
-      description: draft.description.trim() || `Aporte · ${goal?.title ?? 'Meta'}`,
-      category: draft.category.trim() || meta.defaultCategory,
+      description: draft.description.trim() || fallbackDescription,
+      category: isAporte ? 'aporte' : 'faturamento',
       goalId: isAporte ? draft.goalId : undefined,
-      recurring: replicateCount > 0,
+      recurring: false,
     };
-
-    const day = Number(draft.date.slice(8, 10));
-    const inputs: TransactionInput[] = [base];
-    for (let offset = 1; offset <= replicateCount; offset += 1) {
-      inputs.push({ ...base, date: dateInMonth(addMonths(entryMonth, offset), day) });
-    }
 
     setBusy(true);
     try {
-      await addTransactions(inputs);
+      await addTransactions([input]);
       notify(
-        inputs.length > 1
-          ? `${inputs.length} lançamentos criados até Dez ${entryYear}.`
+        isAporte
+          ? 'Aporte registrado.'
           : entryMonth !== month
-            ? `Lançado em ${formatMonthShort(entryMonth)}.`
-            : 'Lançamento registrado.',
+            ? `Faturamento registrado em ${formatMonthShort(entryMonth)}.`
+            : 'Faturamento registrado.',
       );
-      setDraft(emptyDraft(month, draft.type));
+      setDraft(emptyDraft(month, draft.mode));
       setShowErrors(false);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível lançar.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível salvar o registro.'), 'danger');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section aria-label="Novo lançamento" className="rounded-[8px] border border-border bg-surface">
-      <div className="border-b border-border px-5 py-3.5">
-        <SectionLabel>Lançamento rápido</SectionLabel>
+    <section
+      aria-label={isAporte ? 'Novo aporte em meta' : 'Novo faturamento'}
+      className="rounded-[8px] border border-border bg-surface"
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+        <SectionLabel>{isAporte ? 'Aporte em meta' : 'Novo faturamento'}</SectionLabel>
+
+        <button
+          type="button"
+          aria-pressed={isAporte}
+          onClick={toggleAporteMode}
+          className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors ${
+            isAporte
+              ? 'border-accent/50 bg-accent/10 text-accent'
+              : 'border-border bg-surface-elevated text-text-muted hover:text-text-hero'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 ${isAporte ? 'bg-accent' : 'border border-text-muted/60'}`}
+          />
+          <span>Aporte em meta</span>
+        </button>
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4 px-5 py-5">
-        <div
-          role="radiogroup"
-          aria-label="Tipo de lançamento"
-          className="grid grid-cols-2 overflow-hidden rounded-[6px] border border-border bg-border"
-          style={{ gap: '1px' }}
-        >
-          {TRANSACTION_TYPE_OPTIONS.map((option) => {
-            const active = draft.type === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    type: option.value,
-                    replicate: option.value === 'entrada' || option.value === 'saida_fixa' ? prev.replicate : false,
-                  }))
-                }
-                className={`flex h-10 items-center justify-center gap-2 text-xs font-medium transition-colors ${
-                  active ? 'bg-surface-elevated text-text-hero' : 'bg-surface text-text-muted hover:text-text-hero'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 ${active ? 'bg-accent' : 'border border-text-muted/50'}`}
-                />
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-
         {isAporte && (
-          <Field label="Meta" htmlFor={ids.goal} error={showErrors ? errors.goal : null}>
-            <SelectBox
-              id={ids.goal}
-              value={draft.goalId}
-              onChange={(event) => update('goalId', event.target.value)}
-              aria-invalid={(showErrors && Boolean(errors.goal)) || undefined}
-            >
-              <option value="">Selecione uma meta</option>
-              {goals.map((goal) => (
-                <option key={goal.id} value={goal.id}>
-                  {goal.title}
-                </option>
-              ))}
-            </SelectBox>
+          <Field label="Meta financeira" htmlFor={ids.goal} error={showErrors ? errors.goal : null}>
+            {goals.length === 0 ? (
+              <p className="rounded-[6px] border border-dashed border-border bg-bg px-3 py-2.5 text-xs text-text-muted">
+                Crie uma meta com valor em R$ no Board para registrar aportes diretos.
+              </p>
+            ) : (
+              <SelectBox
+                id={ids.goal}
+                value={draft.goalId}
+                onChange={(event) => update('goalId', event.target.value)}
+                aria-invalid={(showErrors && Boolean(errors.goal)) || undefined}
+              >
+                <option value="">Selecione uma meta</option>
+                {goals.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.title}
+                  </option>
+                ))}
+              </SelectBox>
+            )}
           </Field>
         )}
-
-        <Field
-          label={isAporte ? 'Descrição (opcional)' : 'Descrição'}
-          htmlFor={ids.desc}
-          error={showErrors ? errors.description : null}
-        >
-          <input
-            id={ids.desc}
-            type="text"
-            value={draft.description}
-            maxLength={80}
-            onChange={(event) => update('description', event.target.value)}
-            placeholder={
-              draft.type === 'entrada'
-                ? 'Ex.: Salário, projeto, rendimento'
-                : draft.type === 'saida_fixa'
-                  ? 'Ex.: Aluguel, internet, plano de saúde'
-                  : draft.type === 'saida_variavel'
-                    ? 'Ex.: Mercado, transporte, lazer'
-                    : 'Ex.: Aporte de março'
-            }
-            aria-invalid={(showErrors && Boolean(errors.description)) || undefined}
-            className={inputClass}
-          />
-        </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Valor" htmlFor={ids.amount} error={showErrors ? errors.amount : null}>
@@ -249,59 +212,46 @@ export function TransactionForm({ month, goals }: TransactionFormProps) {
           </Field>
         </div>
 
-        {!isAporte && (
-          <Field label="Categoria (opcional)" htmlFor={ids.category}>
-            <input
-              id={ids.category}
-              type="text"
-              list={ids.list}
-              value={draft.category}
-              maxLength={40}
-              onChange={(event) => update('category', event.target.value)}
-              placeholder={getTransactionTypeMeta(draft.type).defaultCategory}
-              className={inputClass}
-            />
-            <datalist id={ids.list}>
-              {CATEGORY_SUGGESTIONS[draft.type].map((item) => (
-                <option key={item} value={item} />
-              ))}
-            </datalist>
-          </Field>
-        )}
-
-        {canReplicate && (
-          <label className="flex cursor-pointer items-start gap-3 rounded-[6px] border border-border px-3 py-2.5">
-            <input
-              type="checkbox"
-              checked={draft.replicate}
-              onChange={(event) => update('replicate', event.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-            />
-            <span className="text-sm text-text-hero">
-              Repetir mensalmente até Dez {entryYear}
-              <span className="mt-0.5 block font-mono text-[11px] text-text-muted tabular-nums">
-                {draft.replicate
-                  ? `${replicateCount + 1} lançamentos no total`
-                  : 'Útil para renda e custos fixos'}
-              </span>
-            </span>
-          </label>
-        )}
+        <Field label="Descrição (opcional)" htmlFor={ids.desc}>
+          <input
+            id={ids.desc}
+            type="text"
+            value={draft.description}
+            maxLength={80}
+            onChange={(event) => update('description', event.target.value)}
+            placeholder={
+              isAporte
+                ? 'Ex.: Reserva do mês'
+                : `${defaultRevenueDescription} (padrão se vazio)`
+            }
+            className={inputClass}
+          />
+        </Field>
 
         <div className="flex justify-end gap-2 pt-1">
+          {!pristine && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(emptyDraft(month, draft.mode));
+                setShowErrors(false);
+              }}
+              disabled={busy}
+              className={buttonClass('secondary')}
+            >
+              Limpar
+            </button>
+          )}
           <button
-            type="button"
-            onClick={() => {
-              setDraft(emptyDraft(month, draft.type));
-              setShowErrors(false);
-            }}
-            disabled={pristine || busy}
-            className={buttonClass('secondary')}
+            type="submit"
+            disabled={busy || (isAporte && goals.length === 0)}
+            className={buttonClass('primary')}
           >
-            Descartar
-          </button>
-          <button type="submit" disabled={busy} className={buttonClass('primary')}>
-            Lançar
+            {busy
+              ? 'Salvando...'
+              : isAporte
+                ? 'Registrar aporte'
+                : 'Registrar faturamento'}
           </button>
         </div>
       </form>

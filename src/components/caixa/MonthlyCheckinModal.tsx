@@ -17,6 +17,7 @@ import {
   isWishlistNoPrice,
   parseYearMonth,
   resolveGoalType,
+  toFriendlyError,
 } from '../../utils';
 import { useData } from '../DataContext';
 import { useToast } from '../Toast';
@@ -88,14 +89,11 @@ export function MonthlyCheckinModal({
     [activeGoals, referenceMonth],
   );
 
-  const priorityGoals = useMemo(
+  const openGoals = useMemo(
     () =>
       [...activeGoals]
         .filter((g) => !isGoalCompleted(g))
-        .sort((a, b) => {
-          const rank = (p: typeof a.priority) => (p === 'alta' ? 0 : p === 'media' ? 1 : 2);
-          return rank(a.priority) - rank(b.priority) || a.order - b.order;
-        })
+        .sort((a, b) => a.order - b.order)
         .slice(0, 3),
     [activeGoals],
   );
@@ -148,7 +146,7 @@ export function MonthlyCheckinModal({
       );
       goToStep(3);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível distribuir.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível distribuir.'), 'danger');
     } finally {
       setBusy(false);
     }
@@ -367,17 +365,17 @@ export function MonthlyCheckinModal({
                 <div className="space-y-4">
                   <p className="text-sm leading-relaxed text-text-muted">
                     {availableCents <= 0
-                      ? 'Sem sobra para distribuir agora — veja como está o ritmo das suas prioridades.'
-                      : 'Todas as metas financeiras estão completas — veja o panorama das suas prioridades.'}
+                      ? 'Sem sobra para distribuir agora — veja como está o ritmo das suas metas em aberto.'
+                      : 'Todas as metas financeiras estão completas — veja o panorama das suas metas em aberto.'}
                   </p>
 
-                  {priorityGoals.length === 0 ? (
+                  {openGoals.length === 0 ? (
                     <p className="rounded-[6px] border border-dashed border-border bg-bg/60 px-4 py-4 text-sm text-text-muted">
                       Nenhuma meta em aberto no momento.
                     </p>
                   ) : (
                     <ul className="divide-y divide-border rounded-[8px] border border-border">
-                      {priorityGoals.map((goal) => {
+                      {openGoals.map((goal) => {
                         const metrics = calculateGoalMetrics(goal, referenceMonth);
                         const type = resolveGoalType(goal);
                         const checklist = getChecklistProgress(goal);

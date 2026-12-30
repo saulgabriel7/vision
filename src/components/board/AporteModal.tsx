@@ -14,6 +14,7 @@ import {
   formatPercentPTBR,
   isISODate,
   safeMonthOfDate,
+  toFriendlyError,
 } from '../../utils';
 import { useData } from '../DataContext';
 import { useToast } from '../Toast';
@@ -89,7 +90,7 @@ export function AporteModal({ goal, onClose, onGoalCompleted }: AporteModalProps
       }
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível registrar o aporte.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível registrar o aporte.'), 'danger');
       setBusy(false);
     }
   };
@@ -177,7 +178,7 @@ export function AporteModal({ goal, onClose, onGoalCompleted }: AporteModalProps
 
           {month && (
             <p className="text-xs text-text-muted">
-              O aporte também entra no Caixa de {formatMonthLong(month)}, reduzindo a sobra do mês.
+              O aporte também fica registrado em {formatMonthLong(month)} na aba Caixa.
             </p>
           )}
         </div>

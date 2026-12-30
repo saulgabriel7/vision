@@ -6,7 +6,6 @@
 import type {
   GoalCategory,
   GoalChecklistItem,
-  GoalPriority,
   GoalType,
   MilestonePercent,
   TransactionType,
@@ -18,7 +17,6 @@ export type VisionGoalRow = {
   title: string;
   goal_type: GoalType;
   category: GoalCategory;
-  priority: GoalPriority;
   target_amount_cents: number;
   current_amount_cents: number;
   target_count: number;
@@ -29,6 +27,7 @@ export type VisionGoalRow = {
   target_date: string;
   cover_image_path: string | null;
   motivation_note: string | null;
+  reference_html: string | null;
   milestones: MilestonePercent[];
   archived: boolean;
   created_at: string;
@@ -41,7 +40,6 @@ export type VisionGoalInsert = {
   title: string;
   goal_type?: GoalType;
   category?: GoalCategory;
-  priority?: GoalPriority;
   target_amount_cents?: number;
   current_amount_cents?: number;
   target_count?: number;
@@ -52,6 +50,7 @@ export type VisionGoalInsert = {
   target_date: string;
   cover_image_path?: string | null;
   motivation_note?: string | null;
+  reference_html?: string | null;
   milestones?: MilestonePercent[];
   archived?: boolean;
   created_at?: string;
@@ -64,7 +63,6 @@ export type VisionGoalUpdate = {
   title?: string;
   goal_type?: GoalType;
   category?: GoalCategory;
-  priority?: GoalPriority;
   target_amount_cents?: number;
   current_amount_cents?: number;
   target_count?: number;
@@ -75,6 +73,7 @@ export type VisionGoalUpdate = {
   target_date?: string;
   cover_image_path?: string | null;
   motivation_note?: string | null;
+  reference_html?: string | null;
   milestones?: MilestonePercent[];
   archived?: boolean;
   created_at?: string;

@@ -21,11 +21,11 @@ interface HorizonTarget {
 
 const MODE_TARGETS: Record<HorizonBackdropMode, HorizonTarget> = {
   login: {
-    horizonRatio: 0.68,
-    sunRise: 0.08,
-    ambientOpacity: 0.9,
-    arcSpread: 0.92,
-    glowScale: 0.95,
+    horizonRatio: 0.4,
+    sunRise: 0.72,
+    ambientOpacity: 0.98,
+    arcSpread: 1.0,
+    glowScale: 1.08,
   },
   sunrise: {
     horizonRatio: 0.48,

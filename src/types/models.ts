@@ -40,8 +40,6 @@ export type GoalCategory =
   | 'wishlist'
   | 'outro';
 
-export type GoalPriority = 'alta' | 'media' | 'baixa';
-
 export type GoalPaceStatus = 'No ritmo' | 'Acelerar' | 'Concluída';
 
 export type MilestonePercent = 25 | 50 | 75 | 100;
@@ -90,7 +88,8 @@ export interface VisionGoal {
   imageId?: string;
   /** Personal editorial note explaining the goal's purpose. */
   why?: string;
-  priority: GoalPriority;
+  /** Sanitized AI-generated editorial HTML reference personalized from the goal title. */
+  referenceHtml?: string;
   /** Manual display ordering in the Vision Board grid. */
   order: number;
   archived: boolean;
@@ -231,6 +230,41 @@ export interface MonthlyCashflow2027 {
 export interface AverageMonthlyAvailable {
   averageCents: Cents;
   monthsWithData: number;
+}
+
+export interface MonthlyRevenueSummary {
+  /** Month index 1..12 */
+  monthNumber: number;
+  /** Formatted as YYYY-01 .. YYYY-12 */
+  month: YearMonth;
+  /** Short pt-BR label (Jan .. Dez) */
+  shortLabel: string;
+  /** Full pt-BR label (Janeiro .. Dezembro) */
+  fullLabel: string;
+  /** Sum of `entrada` transactions in integer cents */
+  incomeCents: Cents;
+  /** Count of `entrada` transactions in the month */
+  entryCount: number;
+  /** Sum of `aporte_meta` transactions in integer cents */
+  contributionCents: Cents;
+  /** Count of `aporte_meta` transactions in the month */
+  contributionCount: number;
+  /** Share of annual revenue (0..100, 1 decimal place) */
+  shareOfYearPercent: number;
+  /** 1-based ranking among months with revenue, or null if zero */
+  rank: number | null;
+}
+
+export interface AnnualRevenueSummary {
+  year: number;
+  totalIncomeCents: Cents;
+  totalEntryCount: number;
+  monthsWithIncome: number;
+  averageMonthlyCents: Cents;
+  maxMonthIncomeCents: Cents;
+  busiestMonth: MonthlyRevenueSummary | null;
+  rankedMonths: MonthlyRevenueSummary[];
+  months: MonthlyRevenueSummary[];
 }
 
 export type ProjectionSource = 'historico' | 'planejado' | 'nenhum';

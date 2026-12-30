@@ -18,6 +18,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { clearSignedCoverUrlCache } from '../services';
+import { toFriendlyError } from '../utils';
 
 interface AuthContextValue {
   configured: boolean;
@@ -29,23 +30,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-function translateAuthError(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes('invalid login credentials')) {
-    return 'E-mail ou senha inválidos.';
-  }
-  if (lower.includes('email not confirmed')) {
-    return 'Confirme este e-mail no painel do Supabase antes de entrar.';
-  }
-  if (lower.includes('rate limit') || lower.includes('too many')) {
-    return 'Muitas tentativas em sequência. Aguarde alguns instantes.';
-  }
-  if (lower.includes('network') || lower.includes('fetch')) {
-    return 'Falha de conexão com o Supabase. Verifique sua rede.';
-  }
-  return 'Não foi possível autenticar. Verifique suas credenciais e tente novamente.';
-}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(isSupabaseConfigured);
@@ -87,26 +71,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (email: string, password: string) => {
     if (!supabase) {
       return {
-        error:
-          'Supabase não configurado. Defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY em .env.local.',
+        error: 'O serviço de acesso não está disponível neste ambiente.',
       };
     }
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
-      return { error: 'Informe e-mail e senha.' };
+      return { error: 'Informe seu e-mail e sua senha.' };
     }
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password,
-    });
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: trimmedEmail,
+        password,
+      });
 
-    if (error) {
-      return { error: translateAuthError(error.message) };
+      if (error) {
+        return {
+          error: toFriendlyError(
+            error,
+            'Não foi possível entrar. Verifique seus dados e tente novamente.',
+          ),
+        };
+      }
+
+      return { error: null };
+    } catch (err) {
+      return {
+        error: toFriendlyError(
+          err,
+          'Não foi possível entrar agora. Tente novamente em instantes.',
+        ),
+      };
     }
-
-    return { error: null };
   }, []);
 
   const signOut = useCallback(async () => {

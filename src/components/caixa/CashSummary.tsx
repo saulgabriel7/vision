@@ -1,73 +1,81 @@
 /**
- * Vision — Caixa: monthly summary
+ * Vision — Caixa: annual & monthly revenue summary
  * Author: saulgabriel
  */
 
-import type { MonthlyCashflow2027 } from '../../types';
-import { parseYearMonth } from '../../utils';
-import { Money, buttonClass, monoLabel } from '../ui';
+import type { AnnualRevenueSummary, MonthlyRevenueSummary } from '../../types';
+import { formatPercentPTBR } from '../../utils';
+import { Money, monoLabel } from '../ui';
 
 interface CashSummaryProps {
-  month: MonthlyCashflow2027;
-  canDistribute: boolean;
-  distributeHint: string;
-  onDistribute: () => void;
+  revenue: AnnualRevenueSummary;
+  selectedMonth: MonthlyRevenueSummary;
 }
 
-export function CashSummary({ month, canDistribute, distributeHint, onDistribute }: CashSummaryProps) {
-  const { year } = parseYearMonth(month.month);
-  const figures = [
-    { label: 'Entradas', cents: month.incomeCents, sign: 'plus' as const },
-    { label: 'Saídas fixas', cents: month.fixedExpenseCents, sign: 'minus' as const },
-    { label: 'Saídas variáveis', cents: month.variableExpenseCents, sign: 'minus' as const },
-    { label: 'Aportes', cents: month.contributionCents, sign: 'minus' as const },
-  ];
-  const negative = month.freeCashCents < 0;
+export function CashSummary({ revenue, selectedMonth }: CashSummaryProps) {
+  const { year, totalIncomeCents, totalEntryCount, monthsWithIncome, averageMonthlyCents } =
+    revenue;
 
   return (
     <section
-      aria-label={`Resumo de ${month.fullLabel} de ${year}`}
+      aria-label={`Resumo de faturamento de ${year}`}
       className="overflow-hidden rounded-[8px] border border-border bg-surface"
     >
-      <div className="grid grid-cols-2 gap-px bg-border md:grid-cols-4">
-        {figures.map((figure) => (
-          <div key={figure.label} className="bg-surface px-5 py-4">
-            <div className={monoLabel}>{figure.label}</div>
-            <div className="mt-2 text-lg text-text-hero sm:text-xl">
-              <Money cents={figure.cents} sign={figure.cents > 0 ? figure.sign : undefined} />
-            </div>
-          </div>
-        ))}
+      {/* Foreground hero: Total faturado em {selectedYear} */}
+      <div className="px-5 py-5 sm:px-6 sm:py-6">
+        <div className={`${monoLabel} flex items-center gap-2`}>
+          <span aria-hidden="true" className="text-accent">
+            +
+          </span>
+          Total faturado em {year}
+        </div>
+        <div className="mt-2 text-3xl tracking-tight text-text-hero sm:text-4xl">
+          <Money cents={totalIncomeCents} />
+        </div>
+        <p className="mt-1.5 text-xs text-text-muted tabular-nums">
+          {monthsWithIncome > 0
+            ? `Acumulado em ${monthsWithIncome} ${monthsWithIncome === 1 ? 'mês com faturamento' : 'meses com faturamento'} ao longo de ${year}`
+            : `Nenhum faturamento registrado em ${year} ainda`}
+        </p>
       </div>
 
-      <div className="flex flex-col gap-5 border-t border-border px-5 py-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className={`${monoLabel} flex items-center gap-2`}>
-            <span aria-hidden="true" className="text-accent">+</span>
-            Sobra disponível do mês
+      {/* Supporting metrics: Selected month, Monthly average, Annual entry count */}
+      <div className="grid grid-cols-1 gap-px border-t border-border bg-border sm:grid-cols-3">
+        <div className="bg-surface px-5 py-4">
+          <div className={monoLabel}>Faturado em {selectedMonth.fullLabel}</div>
+          <div className="mt-2 text-lg text-text-hero sm:text-xl">
+            <Money
+              cents={selectedMonth.incomeCents}
+              sign={selectedMonth.incomeCents > 0 ? 'plus' : undefined}
+            />
           </div>
-          <div
-            className={`mt-2 text-3xl tracking-tight sm:text-4xl ${negative ? 'text-danger' : 'text-text-hero'}`}
-          >
-            <Money cents={month.freeCashCents} />
-          </div>
-          <p className="mt-1.5 text-xs text-text-muted">
-            Entradas menos saídas e aportes · acumulado no ano{' '}
-            <Money cents={month.cumulativeBalanceCents} />
+          <p className="mt-1 font-mono text-[11px] text-text-muted tabular-nums">
+            {selectedMonth.entryCount > 0
+              ? `${selectedMonth.entryCount} ${selectedMonth.entryCount === 1 ? 'entrada' : 'entradas'} · ${formatPercentPTBR(selectedMonth.shareOfYearPercent)} do ano`
+              : 'Sem entradas neste mês'}
           </p>
         </div>
-        <div className="flex flex-col items-start gap-1.5 sm:items-end">
-          <button
-            type="button"
-            onClick={onDistribute}
-            disabled={!canDistribute}
-            className={buttonClass('primary')}
-          >
-            Distribuir sobra nas metas
-          </button>
-          <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
-            {distributeHint}
-          </span>
+
+        <div className="bg-surface px-5 py-4">
+          <div className={monoLabel}>Média mensal</div>
+          <div className="mt-2 text-lg text-text-hero sm:text-xl">
+            <Money cents={averageMonthlyCents} />
+          </div>
+          <p className="mt-1 font-mono text-[11px] text-text-muted tabular-nums">
+            {monthsWithIncome > 0
+              ? `Nos ${monthsWithIncome} ${monthsWithIncome === 1 ? 'mês movimentado' : 'meses movimentados'}`
+              : 'Dos meses com faturamento'}
+          </p>
+        </div>
+
+        <div className="bg-surface px-5 py-4">
+          <div className={monoLabel}>Entradas no ano</div>
+          <div className="mt-2 font-mono text-lg text-text-hero sm:text-xl tabular-nums">
+            {String(totalEntryCount).padStart(2, '0')}
+          </div>
+          <p className="mt-1 font-mono text-[11px] text-text-muted tabular-nums">
+            {totalEntryCount === 1 ? 'registro de faturamento' : 'registros de faturamento'}
+          </p>
         </div>
       </div>
     </section>

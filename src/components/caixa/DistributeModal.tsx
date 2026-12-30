@@ -12,6 +12,7 @@ import {
   formatMonthLong,
   formatMonthYear,
   isMonetaryGoal,
+  toFriendlyError,
 } from '../../utils';
 import { useData } from '../DataContext';
 import { useToast } from '../Toast';
@@ -70,7 +71,7 @@ export function DistributeModal({ month, availableCents, onClose }: DistributeMo
       notify(`Sobra distribuída em ${count} ${count === 1 ? 'meta' : 'metas'}.`);
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível distribuir.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível distribuir.'), 'danger');
       setBusy(false);
     }
   };

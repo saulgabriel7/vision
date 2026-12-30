@@ -15,37 +15,53 @@ import { SynthesisStrip } from '../components/board/SynthesisStrip';
 import { useApp } from '../components/AppContext';
 import { useData } from '../components/DataContext';
 import { useToast } from '../components/Toast';
-import { useImageUrl } from '../hooks/useImageUrl';
 import {
-  GoalCover,
   InlineConfirm,
-  Money,
   PageHeader,
   PageTransition,
-  ProgressBar,
   buttonClass,
-  monoLabel,
 } from '../components/ui';
 import {
   calculateConsolidatedProgress2027,
   calculateGoalMetrics,
   calculateRequiredMonthlyContribution,
-  getCategoryOption,
-  getChecklistProgress,
   getYearEndMonth,
   isGoalCompleted,
   isMonetaryGoal,
-  isWishlistNoPrice,
   parseYearMonth,
   resolveGoalType,
+  toFriendlyError,
 } from '../utils';
-import type { GoalMetrics, VisionGoal } from '../types';
+import type { VisionGoal } from '../types';
 
 type DrawerState = { mode: 'create' } | { mode: 'edit'; goalId: string } | null;
 type BoardFilter = 'todos' | 'financeiro' | 'vida' | 'wishlist';
 
 const IMMERSION_STORAGE_KEY = 'vision:immersion';
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+const BOARD_GRID_VARIANTS = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.045,
+    },
+  },
+};
+
+const BOARD_CARD_VARIANTS = {
+  hidden: { opacity: 0, y: 8 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.28, ease: EASE },
+  },
+  exit: {
+    opacity: 0,
+    scale: 0.98,
+    transition: { duration: 0.18, ease: EASE },
+  },
+};
 
 const BOARD_FILTERS: readonly { value: BoardFilter; label: string }[] = [
   { value: 'todos', label: 'Todos' },
@@ -150,14 +166,6 @@ export function BoardPage() {
         : activeGoals.filter((g) => matchesFilter(g, filter)),
     [activeGoals, filter, immersionMode],
   );
-  const focusGoals = useMemo(
-    () =>
-      activeGoals
-        .filter((g) => g.priority === 'alta' && !isGoalCompleted(g))
-        .sort((a, b) => a.order - b.order)
-        .slice(0, 3),
-    [activeGoals],
-  );
   const metricsById = useMemo(
     () => new Map(activeGoals.map((g) => [g.id, calculateGoalMetrics(g, referenceMonth)])),
     [activeGoals, referenceMonth],
@@ -183,8 +191,6 @@ export function BoardPage() {
     ? (activeGoals.find((g) => g.id === aporteGoalId && isMonetaryGoal(g)) ?? null)
     : null;
   const hasDemo = activeGoals.some((g) => g.demo);
-  const showFocusSection =
-    !immersionMode && filter === 'todos' && focusGoals.length > 0;
 
   // Consume actions dispatched from the Command Palette (create goal / open goal / quick aporte)
   useEffect(() => {
@@ -213,7 +219,7 @@ export function BoardPage() {
       await loadDemoGoals();
       notify('3 metas de demonstração carregadas, sem saldos pessoais.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao carregar demonstração.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível carregar a demonstração.'), 'danger');
     } finally {
       setDemoBusy(false);
     }
@@ -226,7 +232,7 @@ export function BoardPage() {
       setConfirmRemoveDemo(false);
       notify('Metas de demonstração removidas.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao remover demonstração.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível remover a demonstração.'), 'danger');
     } finally {
       setDemoBusy(false);
     }
@@ -247,16 +253,18 @@ export function BoardPage() {
         });
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao atualizar contador.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível atualizar o contador.'), 'danger');
     }
   };
+
 
   const handleToggleCompleted = async (goal: VisionGoal) => {
     const type = resolveGoalType(goal);
     const wasCompleted = isGoalCompleted(goal);
     try {
       await toggleGoalCompleted(goal.id);
-      const isWishlist = type === 'financeiro' && goal.targetCents === 0;
+      const isWishlist =
+        goal.category === 'wishlist' && type === 'financeiro' && goal.targetCents === 0;
       notify(
         wasCompleted
           ? isWishlist
@@ -277,7 +285,7 @@ export function BoardPage() {
         });
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Falha ao atualizar meta.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível atualizar a meta.'), 'danger');
     }
   };
 
@@ -389,37 +397,6 @@ export function BoardPage() {
                   referenceMonth={referenceMonth}
                 />
 
-                {showFocusSection && (
-                  <section aria-label="Metas em foco agora" className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <h2 className={`${monoLabel} flex items-center gap-1.5`}>
-                        <span aria-hidden="true" className="text-accent">+</span>
-                        Em foco agora
-                      </h2>
-                      <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
-                        Prioridade alta
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                      {focusGoals.map((goal) => {
-                        const metrics = metricsById.get(goal.id);
-                        if (!metrics) return null;
-                        return (
-                          <FocusCard
-                            key={goal.id}
-                            goal={goal}
-                            metrics={metrics}
-                            onOpen={() => setDrawer({ mode: 'edit', goalId: goal.id })}
-                            onAporte={() => setAporteGoalId(goal.id)}
-                            onIncrementCount={() => handleIncrementCount(goal)}
-                            onToggleCompleted={() => handleToggleCompleted(goal)}
-                          />
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
-
                 <div
                   role="tablist"
                   aria-label="Filtrar metas do Vision Board"
@@ -435,15 +412,25 @@ export function BoardPage() {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setFilter(item.value)}
-                        className={`inline-flex h-8 items-center gap-2 rounded-[6px] border px-3 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
+                        className={`relative inline-flex h-8 items-center gap-2 rounded-[6px] border px-3 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
                           active
-                            ? 'border-accent/50 bg-surface-elevated text-text-hero'
+                            ? 'border-transparent text-text-hero'
                             : 'border-border bg-surface/85 text-text-muted backdrop-blur-sm hover:border-text-muted/40 hover:text-text-hero'
                         }`}
                       >
-                        <span>{item.label}</span>
+                        {active && (
+                          <motion.span
+                            layoutId="board-filter-pill"
+                            aria-hidden="true"
+                            transition={{ duration: 0.24, ease: EASE }}
+                            className="absolute inset-0 rounded-[6px] border border-accent/50 bg-surface-elevated"
+                          />
+                        )}
+                        <span className="relative z-10">{item.label}</span>
                         <span
-                          className={`tabular-nums ${active ? 'text-accent' : 'text-text-muted/80'}`}
+                          className={`relative z-10 tabular-nums ${
+                            active ? 'text-accent' : 'text-text-muted/80'
+                          }`}
                         >
                           {String(count).padStart(2, '0')}
                         </span>
@@ -481,30 +468,45 @@ export function BoardPage() {
               </div>
             </div>
           ) : (
-            <div
+            <motion.div
+              variants={BOARD_GRID_VARIANTS}
+              initial="hidden"
+              animate="visible"
               className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 ${
                 immersionMode ? 'gap-7' : 'gap-6'
               }`}
             >
-              {visibleGoals.map((goal) => {
-                const metrics = metricsById.get(goal.id);
-                if (!metrics) return null;
-                const position = activeGoals.findIndex((g) => g.id === goal.id) + 1;
-                return (
-                  <GoalCard
-                    key={goal.id}
-                    goal={goal}
-                    position={position}
-                    metrics={metrics}
-                    immersion={immersionMode}
-                    onOpen={() => setDrawer({ mode: 'edit', goalId: goal.id })}
-                    onAporte={() => setAporteGoalId(goal.id)}
-                    onIncrementCount={() => handleIncrementCount(goal)}
-                    onToggleCompleted={() => handleToggleCompleted(goal)}
-                  />
-                );
-              })}
-            </div>
+              <AnimatePresence mode="popLayout" initial={false}>
+                {visibleGoals.map((goal) => {
+                  const metrics = metricsById.get(goal.id);
+                  if (!metrics) return null;
+                  const position = activeGoals.findIndex((g) => g.id === goal.id) + 1;
+                  return (
+                    <motion.div
+                      key={goal.id}
+                      layout="position"
+                      variants={BOARD_CARD_VARIANTS}
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
+                      transition={{ duration: 0.28, ease: EASE }}
+                      className="flex flex-col"
+                    >
+                      <GoalCard
+                        goal={goal}
+                        position={position}
+                        metrics={metrics}
+                        immersion={immersionMode}
+                        onOpen={() => setDrawer({ mode: 'edit', goalId: goal.id })}
+                        onAporte={() => setAporteGoalId(goal.id)}
+                        onIncrementCount={() => handleIncrementCount(goal)}
+                        onToggleCompleted={() => handleToggleCompleted(goal)}
+                      />
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </motion.div>
           )}
         </>
       )}
@@ -544,132 +546,5 @@ export function BoardPage() {
         )}
       </AnimatePresence>
     </PageTransition>
-  );
-}
-
-interface FocusCardProps {
-  goal: VisionGoal;
-  metrics: GoalMetrics;
-  onOpen: () => void;
-  onAporte: () => void;
-  onIncrementCount: () => Promise<void>;
-  onToggleCompleted: () => Promise<void>;
-}
-
-function FocusCard({
-  goal,
-  metrics,
-  onOpen,
-  onAporte,
-  onIncrementCount,
-  onToggleCompleted,
-}: FocusCardProps) {
-  const coverUrl = useImageUrl(goal.imageId);
-  const [busy, setBusy] = useState(false);
-
-  const goalType = resolveGoalType(goal);
-  const wishlistNoPrice = isWishlistNoPrice(goal);
-  const checklist = getChecklistProgress(goal);
-
-  const runAction = async (fn: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await fn();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <article className="flex flex-col gap-3 rounded-[8px] border border-border bg-surface/85 p-4 backdrop-blur-md transition-colors hover:border-text-muted/40">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Abrir detalhes de ${goal.title}`}
-        className="flex cursor-pointer items-center gap-3 text-left"
-      >
-        <div className="w-[56px] shrink-0 overflow-hidden rounded-[4px] border border-border">
-          <GoalCover url={coverUrl} category={goal.category} compact />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-text-muted">
-            {getCategoryOption(goal.category).indexLabel}
-          </div>
-          <h3 className="mt-0.5 line-clamp-2 font-serif text-xl leading-tight text-text-hero">
-            {goal.title}
-          </h3>
-        </div>
-      </button>
-
-      <ProgressBar percent={metrics.progressPercent} label={`Progresso de ${goal.title}`} />
-
-      <div className="mt-auto flex items-center justify-between gap-3">
-        <div className="min-w-0 truncate font-mono text-[11px] tabular-nums">
-          {goalType === 'contador' ? (
-            <>
-              <span className="text-text-hero">{goal.currentCount}</span>
-              <span className="text-text-muted">
-                {' '}
-                / {goal.targetCount}
-                {goal.unitLabel ? ` ${goal.unitLabel}` : ''}
-              </span>
-            </>
-          ) : goalType === 'marco' ? (
-            <span className="text-text-muted">
-              {checklist.total > 0
-                ? `${checklist.done} / ${checklist.total} etapas`
-                : 'Em andamento'}
-            </span>
-          ) : wishlistNoPrice ? (
-            <span className="text-text-muted">Sem valor definido</span>
-          ) : (
-            <>
-              <Money cents={goal.currentCents} className="text-text-hero" />
-              <span className="text-text-muted"> / </span>
-              <Money cents={goal.targetCents} className="text-text-muted" />
-            </>
-          )}
-        </div>
-
-        {goalType === 'contador' ? (
-          <button
-            type="button"
-            onClick={() => void runAction(onIncrementCount)}
-            disabled={busy}
-            aria-label={`Incrementar ${goal.title}`}
-            className="h-7 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-2.5 font-mono text-[11px] font-medium text-text-hero transition-colors hover:border-accent hover:text-accent disabled:opacity-50 tabular-nums"
-          >
-            +1
-          </button>
-        ) : goalType === 'marco' ? (
-          <button
-            type="button"
-            onClick={() => void runAction(onToggleCompleted)}
-            disabled={busy}
-            className="h-7 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-2.5 text-[11px] font-medium text-text-hero transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
-          >
-            Concluir
-          </button>
-        ) : wishlistNoPrice ? (
-          <button
-            type="button"
-            onClick={() => void runAction(onToggleCompleted)}
-            disabled={busy}
-            className="h-7 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-2.5 text-[11px] font-medium text-text-hero transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
-          >
-            Marcar adquirida
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onAporte}
-            className="h-7 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-2.5 text-[11px] font-medium text-text-hero transition-colors hover:border-accent hover:text-accent"
-          >
-            + Aportar
-          </button>
-        )}
-      </div>
-    </article>
   );
 }

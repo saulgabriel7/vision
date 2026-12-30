@@ -39,8 +39,6 @@ export const GOAL_CATEGORIES = [
   'outro',
 ] as const;
 
-export const GOAL_PRIORITIES = ['alta', 'media', 'baixa'] as const;
-
 export const TRANSACTION_TYPES = [
   'entrada',
   'saida_fixa',
@@ -188,13 +186,12 @@ function computeGoalProgress(row: GoalProgressInput): {
       progressPercent = isCompleted ? 100 : 0;
     }
   } else if (targetCents > 0) {
-    progressPercent = Math.min(
-      100,
-      Math.max(0, Number(((currentCents / targetCents) * 100).toFixed(2))),
-    );
-    isCompleted = currentCents >= targetCents;
+    isCompleted = currentCents >= targetCents || Boolean(row.completed_at);
+    progressPercent = isCompleted
+      ? 100
+      : Math.min(100, Math.max(0, Number(((currentCents / targetCents) * 100).toFixed(2))));
   } else {
-    // financeiro sem preço (ex.: wishlist)
+    // financeiro sem valor definido
     isCompleted = Boolean(row.completed_at);
     progressPercent = isCompleted ? 100 : 0;
   }
@@ -220,7 +217,6 @@ function formatGoalOutput(row: VisionGoalRow) {
     title: row.title,
     goal_type: progress.goalType,
     category: row.category,
-    priority: row.priority,
     target_amount_cents: progress.targetCents,
     target_amount_brl: centsToBrl(progress.targetCents),
     target_amount_formatted: formatBrl(progress.targetCents),
@@ -369,7 +365,6 @@ export function registerVisionTools(
           .default('financeiro')
           .describe('Tipo de acompanhamento da meta (default: "financeiro").'),
         category: z.enum(GOAL_CATEGORIES).describe('Categoria da meta.'),
-        priority: z.enum(GOAL_PRIORITIES).describe('Prioridade da meta.'),
         target_amount_brl: nonNegativeBrlSchema
           .default(0)
           .describe(
@@ -417,7 +412,6 @@ export function registerVisionTools(
       title,
       goal_type,
       category,
-      priority,
       target_amount_brl,
       target_count,
       current_count,
@@ -440,7 +434,6 @@ export function registerVisionTools(
             title: title.trim(),
             goal_type: effectiveGoalType,
             category,
-            priority,
             target_amount_cents: targetAmountCents,
             current_amount_cents: 0,
             target_count: Math.max(1, Math.trunc(target_count ?? 1)),
@@ -475,13 +468,12 @@ export function registerVisionTools(
     'update_goal',
     {
       description:
-        'Atualiza campos de uma meta existente (título, tipo, categoria, prioridade, valor alvo, contagem, etapas/checklist, conclusão, prazo, nota ou arquivamento). Para alterar o saldo acumulado em R$, use add_transaction/delete_transaction.',
+        'Atualiza campos de uma meta existente (título, tipo, categoria, valor alvo, contagem, etapas/checklist, conclusão, prazo, nota ou arquivamento). Para alterar o saldo acumulado em R$, use add_transaction/delete_transaction.',
       inputSchema: {
         goal_id: uuidSchema.describe('UUID da meta a ser atualizada.'),
         title: z.string().trim().min(1, 'O título não pode ser vazio.').optional(),
         goal_type: z.enum(GOAL_TYPES).optional().describe('Novo tipo de acompanhamento da meta.'),
         category: z.enum(GOAL_CATEGORIES).optional(),
-        priority: z.enum(GOAL_PRIORITIES).optional(),
         target_amount_brl: nonNegativeBrlSchema
           .optional()
           .describe('Novo valor alvo em reais (>= 0).'),
@@ -531,7 +523,6 @@ export function registerVisionTools(
       title,
       goal_type,
       category,
-      priority,
       target_amount_brl,
       target_count,
       current_count,
@@ -548,7 +539,6 @@ export function registerVisionTools(
         if (title !== undefined) patch.title = title.trim();
         if (goal_type !== undefined) patch.goal_type = goal_type;
         if (category !== undefined) patch.category = category;
-        if (priority !== undefined) patch.priority = priority;
         if (target_amount_brl !== undefined) {
           patch.target_amount_cents = brlToCents(target_amount_brl);
         }

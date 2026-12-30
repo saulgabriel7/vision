@@ -1,23 +1,18 @@
 /**
- * Vision — Board: goal details drawer (explicit draft editing)
+ * Vision — Board: goal details drawer (1-step fast creation + personalized HTML reference)
  * Author: saulgabriel
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
-  Flag,
   ImagePlus,
   Minus,
   Plus,
-  Repeat,
-  ShoppingBag,
+  RefreshCw,
   Sparkles,
   Trash2,
-  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -29,31 +24,26 @@ import { useImageUrl } from '../../hooks/useImageUrl';
 import { coverGenerationService } from '../../services';
 import type {
   GoalCategory,
-  GoalChecklistItem,
-  GoalPriority,
   GoalType,
   VisionGoal,
   YearMonth,
 } from '../../types';
 import {
-  getYearEndMonth,
   GOAL_CATEGORY_OPTIONS,
   GOAL_TYPE_OPTIONS,
-  PRIORITY_OPTIONS,
   calculateGoalMetrics,
-  createId,
   formatFullDate,
   formatGoalIndex,
   formatMonthYear,
-  formatMonthsDelta,
   formatPercentPTBR,
-  getChecklistProgress,
+  getCategoryOption,
+  getYearEndMonth,
   isGoalCompleted,
-  isMonetaryGoal,
-  monthDiff,
   parseYearMonth,
   projectCompletionMonth,
   resolveGoalType,
+  sanitizeReferenceHtml,
+  toFriendlyError,
 } from '../../utils';
 import { useAuth } from '../AuthContext';
 import { useData, type CoverImageInput, type GoalInput } from '../DataContext';
@@ -65,7 +55,6 @@ import {
   InlineConfirm,
   Money,
   MoneyInput,
-  MonthYearSelect,
   PaceBadge,
   ProgressBar,
   SectionLabel,
@@ -74,8 +63,9 @@ import {
   iconButton,
   inputClass,
   monoLabel,
-  textareaClass,
 } from '../ui';
+
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface GoalDraft {
   title: string;
@@ -88,11 +78,8 @@ interface GoalDraft {
   currentCount: number;
   unitLabel: string;
   completedAt: string | null;
-  checklistItems: GoalChecklistItem[];
   targetDate: YearMonth;
   plannedMonthlyCents: number;
-  priority: GoalPriority;
-  why: string;
 }
 
 type CoverState =
@@ -100,67 +87,23 @@ type CoverState =
   | { kind: 'remove' }
   | { kind: 'replace'; image: CoverImageInput; previewUrl: string };
 
-type CreateFormatId = 'valor' | 'contador' | 'marco' | 'aquisicao';
-
-const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-
-const CREATE_FORMATS: readonly {
-  id: CreateFormatId;
-  title: string;
-  description: string;
-  icon: typeof Wallet;
-}[] = [
-  {
-    id: 'valor',
-    title: 'Com valor (R$)',
-    description: 'Acompanhe aportes até o valor alvo',
-    icon: Wallet,
-  },
-  {
-    id: 'contador',
-    title: 'Hábito / Contagem',
-    description: 'Some repetições, livros, aulas ou km',
-    icon: Repeat,
-  },
-  {
-    id: 'marco',
-    title: 'Marco / Conquista',
-    description: 'Conclua por etapas até o objetivo',
-    icon: Flag,
-  },
-  {
-    id: 'aquisicao',
-    title: 'Aquisição',
-    description: 'Item que você quer conquistar, com ou sem preço',
-    icon: ShoppingBag,
-  },
-] as const;
-
-function resolveCreateFormat(draft: Pick<GoalDraft, 'goalType' | 'category'>): CreateFormatId {
-  if (draft.goalType === 'contador') return 'contador';
-  if (draft.goalType === 'marco') return 'marco';
-  if (draft.category === 'wishlist') return 'aquisicao';
-  return 'valor';
-}
-
 function goalToDraft(goal: VisionGoal | null, referenceMonth: YearMonth): GoalDraft {
   if (!goal) {
+    const defaultCategory: GoalCategory = 'viagem';
+    const categoryOption = getCategoryOption(defaultCategory);
     return {
       title: '',
       subtitle: '',
-      goalType: 'financeiro',
-      category: 'viagem',
+      goalType: categoryOption.defaultGoalType,
+      category: defaultCategory,
       targetCents: 0,
       currentCents: 0,
       targetCount: 5,
       currentCount: 0,
-      unitLabel: '',
+      unitLabel: categoryOption.defaultUnitLabel ?? '',
       completedAt: null,
-      checklistItems: [],
       targetDate: getYearEndMonth(parseYearMonth(referenceMonth).year),
       plannedMonthlyCents: 0,
-      priority: 'media',
-      why: '',
     };
   }
   return {
@@ -174,20 +117,9 @@ function goalToDraft(goal: VisionGoal | null, referenceMonth: YearMonth): GoalDr
     currentCount: Math.max(0, goal.currentCount ?? 0),
     unitLabel: goal.unitLabel ?? '',
     completedAt: goal.completedAt ?? null,
-    checklistItems: (goal.checklistItems ?? []).map((item) => ({ ...item })),
     targetDate: goal.targetDate,
     plannedMonthlyCents: goal.plannedMonthlyCents ?? 0,
-    priority: goal.priority,
-    why: goal.why ?? '',
   };
-}
-
-function checklistEqual(a: readonly GoalChecklistItem[], b: readonly GoalChecklistItem[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((item, idx) => {
-    const other = b[idx];
-    return other && item.id === other.id && item.label === other.label && item.done === other.done;
-  });
 }
 
 function draftsEqual(a: GoalDraft, b: GoalDraft, mode: 'create' | 'edit'): boolean {
@@ -202,11 +134,7 @@ function draftsEqual(a: GoalDraft, b: GoalDraft, mode: 'create' | 'edit'): boole
     a.currentCount === b.currentCount &&
     a.unitLabel === b.unitLabel &&
     a.completedAt === b.completedAt &&
-    checklistEqual(a.checklistItems, b.checklistItems) &&
-    a.targetDate === b.targetDate &&
-    a.plannedMonthlyCents === b.plannedMonthlyCents &&
-    a.priority === b.priority &&
-    a.why === b.why
+    a.plannedMonthlyCents === b.plannedMonthlyCents
   );
 }
 
@@ -233,8 +161,17 @@ export function GoalDrawer({
   onGoalCompleted,
 }: GoalDrawerProps) {
   const { session } = useAuth();
-  const { createGoal, updateGoal, deleteGoal, transactions, referenceMonth, generatingCoverGoalIds } =
-    useData();
+  const {
+    createGoal,
+    updateGoal,
+    deleteGoal,
+    regenerateGoalGuide,
+    toggleGoalCompleted,
+    transactions,
+    referenceMonth,
+    generatingCoverGoalIds,
+    generatingGuideGoalIds,
+  } = useData();
   const { notify } = useToast();
   const ids = {
     title: useId(),
@@ -246,23 +183,19 @@ export function GoalDrawer({
     targetCount: useId(),
     currentCount: useId(),
     unitLabel: useId(),
-    newStep: useId(),
     planned: useId(),
-    priority: useId(),
-    why: useId(),
     file: useId(),
     sim: useId(),
   };
 
   const [baseline, setBaseline] = useState<GoalDraft>(() => goalToDraft(goal, referenceMonth));
   const [draft, setDraft] = useState<GoalDraft>(() => goalToDraft(goal, referenceMonth));
-  const [newStepLabel, setNewStepLabel] = useState('');
-  const [createStep, setCreateStep] = useState<1 | 2>(1);
-  const [stepDirection, setStepDirection] = useState<1 | -1>(1);
   const [cover, setCover] = useState<CoverState>({ kind: 'keep' });
   const [compressing, setCompressing] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
+  const [regeneratingGuide, setRegeneratingGuide] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -270,10 +203,6 @@ export function GoalDrawer({
   const [simMonthly, setSimMonthly] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<string | null>(null);
-  const lastNonWishlistCategoryRef = useRef<GoalCategory>(
-    goal && goal.category !== 'wishlist' ? goal.category : 'viagem',
-  );
-  const prefersReducedMotion = useReducedMotion();
 
   const storedCoverUrl = useImageUrl(goal?.imageId);
   const coverUrl =
@@ -292,52 +221,36 @@ export function GoalDrawer({
   );
 
   const update = <K extends keyof GoalDraft>(key: K, value: GoalDraft[K]) => {
-    if (key === 'category' && value !== 'wishlist') {
-      lastNonWishlistCategoryRef.current = value as GoalCategory;
-    }
     setDraft((prev) => ({ ...prev, [key]: value }));
     setConfirmClose(false);
   };
 
-  const selectCreateFormat = (format: CreateFormatId) => {
-    setDraft((prev) => {
-      if (format === 'valor') {
-        const nextCategory =
-          prev.category === 'wishlist' ? lastNonWishlistCategoryRef.current : prev.category;
-        return { ...prev, goalType: 'financeiro', category: nextCategory };
-      }
-      if (format === 'aquisicao') {
-        if (prev.category !== 'wishlist') {
-          lastNonWishlistCategoryRef.current = prev.category;
-        }
-        return { ...prev, goalType: 'financeiro', category: 'wishlist' };
-      }
-      if (format === 'contador') {
-        return { ...prev, goalType: 'contador' };
-      }
-      return { ...prev, goalType: 'marco' };
-    });
+  const handleCategoryChange = (nextCategory: GoalCategory) => {
+    const option = getCategoryOption(nextCategory);
+    setDraft((prev) => ({
+      ...prev,
+      category: nextCategory,
+      goalType: option.defaultGoalType,
+      unitLabel:
+        option.defaultGoalType === 'contador'
+          ? prev.unitLabel.trim() || option.defaultUnitLabel || ''
+          : prev.unitLabel,
+    }));
     setConfirmClose(false);
   };
 
   const isCreateMode = mode === 'create';
-  const createFormat = resolveCreateFormat(draft);
   const isFinancialType = draft.goalType === 'financeiro';
   const isCounterType = draft.goalType === 'contador';
   const isMilestoneType = draft.goalType === 'marco';
-  const isWishlistNoPriceDraft =
-    isFinancialType && draft.category === 'wishlist' && draft.targetCents === 0;
+  const isZeroTargetFinancialDraft = isFinancialType && draft.targetCents === 0;
   const hasMonetaryTarget = isFinancialType && draft.targetCents > 0;
 
   const dirty = !draftsEqual(draft, baseline, mode) || cover.kind !== 'keep';
   const titleError = draft.title.trim() ? null : 'Dê um nome a esta meta.';
-  const targetError =
-    isFinancialType && draft.category !== 'wishlist' && draft.targetCents <= 0
-      ? 'Informe um valor alvo maior que zero.'
-      : null;
   const targetCountError =
     isCounterType && draft.targetCount < 1 ? 'Informe uma meta numérica maior ou igual a 1.' : null;
-  const valid = !titleError && !targetError && !targetCountError;
+  const valid = !titleError && !targetCountError;
 
   // Live current amount: in edit mode progress only changes through contributions
   const currentCents = mode === 'edit' && goal ? goal.currentCents : draft.currentCents;
@@ -354,11 +267,10 @@ export function GoalDrawer({
       currentCount: Math.max(0, Math.trunc(draft.currentCount || 0)),
       unitLabel: draft.unitLabel.trim() || undefined,
       completedAt: draft.completedAt ?? undefined,
-      checklistItems: draft.checklistItems,
+      checklistItems: [],
       startDate: goal?.startDate ?? referenceMonth,
       targetDate: draft.targetDate,
       plannedMonthlyCents: draft.plannedMonthlyCents || undefined,
-      priority: draft.priority,
       order: goal?.order ?? 0,
       archived: false,
       createdAt: goal?.createdAt ?? '',
@@ -367,14 +279,19 @@ export function GoalDrawer({
     [goal, draft, isFinancialType, currentCents, referenceMonth],
   );
   const metrics = calculateGoalMetrics(previewGoal, referenceMonth);
-  const checklistSummary = getChecklistProgress(draft);
+
+  const sanitizedReferenceHtml = useMemo(
+    () => sanitizeReferenceHtml(goal?.referenceHtml),
+    [goal?.referenceHtml],
+  );
+  const isGeneratingGuide =
+    regeneratingGuide || Boolean(goal && generatingGuideGoalIds.has(goal.id));
 
   const simValue = simTouched ? simMonthly : metrics.requiredMonthlyCents;
   const simCompletion =
     hasMonetaryTarget && metrics.remainingCents > 0
       ? projectCompletionMonth(metrics.remainingCents, simValue, referenceMonth)
       : null;
-  const simDelta = simCompletion ? monthDiff(draft.targetDate, simCompletion) : null;
 
   const history = useMemo(
     () =>
@@ -416,7 +333,7 @@ export function GoalDrawer({
       setCover({ kind: 'replace', image: { ...result, originalName: file.name }, previewUrl });
       setConfirmClose(false);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível processar a imagem.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível processar a imagem.'), 'danger');
     } finally {
       setCompressing(false);
     }
@@ -443,7 +360,6 @@ export function GoalDrawer({
       const result = await coverGenerationService.generateCoverBlob({
         title: trimmedTitle,
         category: draft.category,
-        why: draft.why,
         accessToken: session.access_token,
       });
       const previewUrl = URL.createObjectURL(result.blob);
@@ -461,64 +377,32 @@ export function GoalDrawer({
         previewUrl,
       });
       setConfirmClose(false);
-      notify('Capa gerada com Cloudflare Workers AI. Salve para aplicar.');
+      notify('Capa gerada. Salve para aplicar.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível gerar a capa com IA.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível gerar a capa com IA.'), 'danger');
     } finally {
       setGeneratingAi(false);
     }
   };
 
+  const handleRegenerateGuide = async () => {
+    if (!goal || isGeneratingGuide) return;
+    setRegeneratingGuide(true);
+    try {
+      await regenerateGoalGuide(goal.id);
+      notify('Referência personalizada atualizada.');
+    } catch (err) {
+      notify(toFriendlyError(err, 'Não foi possível gerar a referência agora.'), 'danger');
+    } finally {
+      setRegeneratingGuide(false);
+    }
+  };
+
   const discard = () => {
     setDraft(baseline);
-    setNewStepLabel('');
     setPreview(null);
     setCover({ kind: 'keep' });
     setShowErrors(false);
-    setConfirmClose(false);
-  };
-
-  const addChecklistStep = () => {
-    const label = newStepLabel.trim();
-    if (!label) return;
-    const nextItems: GoalChecklistItem[] = [
-      ...draft.checklistItems,
-      { id: createId('step'), label, done: false },
-    ];
-    setDraft((prev) => ({
-      ...prev,
-      checklistItems: nextItems,
-      completedAt: null,
-    }));
-    setNewStepLabel('');
-    setConfirmClose(false);
-  };
-
-  const toggleDraftStep = (stepId: string) => {
-    setDraft((prev) => {
-      const nextItems = prev.checklistItems.map((item) =>
-        item.id === stepId ? { ...item, done: !item.done } : item,
-      );
-      const allDone = nextItems.length > 0 && nextItems.every((item) => item.done);
-      return {
-        ...prev,
-        checklistItems: nextItems,
-        completedAt: allDone ? (prev.completedAt ?? new Date().toISOString()) : null,
-      };
-    });
-    setConfirmClose(false);
-  };
-
-  const removeDraftStep = (stepId: string) => {
-    setDraft((prev) => {
-      const nextItems = prev.checklistItems.filter((item) => item.id !== stepId);
-      const allDone = nextItems.length > 0 && nextItems.every((item) => item.done);
-      return {
-        ...prev,
-        checklistItems: nextItems,
-        completedAt: nextItems.length === 0 ? prev.completedAt : allDone ? (prev.completedAt ?? new Date().toISOString()) : null,
-      };
-    });
     setConfirmClose(false);
   };
 
@@ -533,11 +417,10 @@ export function GoalDrawer({
     currentCount: Math.max(0, Math.trunc(draft.currentCount || 0)),
     unitLabel: draft.unitLabel.trim() || undefined,
     completedAt: draft.completedAt,
-    checklistItems: draft.checklistItems,
+    checklistItems: [],
     targetDate: draft.targetDate,
     plannedMonthlyCents: isFinancialType ? draft.plannedMonthlyCents : 0,
-    priority: draft.priority,
-    why: draft.why,
+    why: undefined,
   });
 
   const save = async () => {
@@ -548,7 +431,7 @@ export function GoalDrawer({
     setSaving(true);
     try {
       if (mode === 'create') {
-        await createGoal(toInput(), cover.kind === 'replace' ? cover.image : null);
+        await createGoal(toInput(), null);
         notify('Meta criada no Vision Board.');
         onClose();
         return;
@@ -571,13 +454,63 @@ export function GoalDrawer({
       setPreview(null);
       setShowErrors(false);
       notify('Alterações salvas.');
-      if (!isMonetaryGoal(updatedGoal) && !wasCompleted && isGoalCompleted(updatedGoal)) {
+      if (!wasCompleted && isGoalCompleted(updatedGoal)) {
         onGoalCompleted?.(updatedGoal);
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível salvar.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível salvar as alterações.'), 'danger');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickToggleCompleted = async () => {
+    if (!goal || saving || quickBusy) return;
+    const type = resolveGoalType(goal);
+    const wasCompleted = isGoalCompleted(goal);
+    const completedByProgress =
+      (type === 'financeiro' &&
+        goal.targetCents > 0 &&
+        goal.currentCents >= goal.targetCents) ||
+      (type === 'contador' &&
+        (goal.currentCount ?? 0) >= Math.max(1, goal.targetCount ?? 1));
+    if (wasCompleted && completedByProgress && !goal.completedAt) return;
+
+    const nowIso = new Date().toISOString();
+    const nextCompletedAt = wasCompleted ? null : nowIso;
+
+    setQuickBusy(true);
+    try {
+      await toggleGoalCompleted(goal.id);
+      setDraft((prev) => ({
+        ...prev,
+        completedAt: nextCompletedAt,
+      }));
+      setBaseline((prev) => ({
+        ...prev,
+        completedAt: nextCompletedAt,
+      }));
+      const isWishlist =
+        goal.category === 'wishlist' && type === 'financeiro' && goal.targetCents === 0;
+      notify(
+        wasCompleted
+          ? isWishlist
+            ? `"${goal.title}" voltou para pendente.`
+            : `"${goal.title}" reaberta.`
+          : isWishlist
+            ? `"${goal.title}" marcada como adquirida.`
+            : `"${goal.title}" concluída.`,
+      );
+      if (!wasCompleted) {
+        onGoalCompleted?.({
+          ...goal,
+          completedAt: nowIso,
+        });
+      }
+    } catch (err) {
+      notify(toFriendlyError(err, 'Não foi possível atualizar a meta.'), 'danger');
+    } finally {
+      setQuickBusy(false);
     }
   };
 
@@ -588,55 +521,37 @@ export function GoalDrawer({
       await deleteGoal(goal.id);
       notify(
         hasMonetaryTarget
-          ? 'Meta excluída. Os aportes permanecem no Caixa.'
+          ? 'Meta excluída. Os aportes permanecem no histórico.'
           : 'Meta excluída.',
       );
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Não foi possível excluir.', 'danger');
+      notify(toFriendlyError(err, 'Não foi possível excluir a meta.'), 'danger');
       setSaving(false);
     }
   };
 
-  const isGeneratingBg = Boolean(goal && generatingCoverGoalIds.has(goal.id));
-  const coverInfo = generatingAi || isGeneratingBg
-    ? 'Gerando capa 4:3 via Cloudflare AI'
-    : compressing
-      ? 'Comprimindo para WebP 4:3'
-      : cover.kind === 'replace'
-        ? `${cover.image.mimeType === 'image/webp' ? 'WebP' : 'JPEG'} · ${cover.image.width}×${cover.image.height} · ${formatBytes(cover.image.sizeBytes)} · não salva`
-        : cover.kind === 'remove'
-          ? 'Capa será removida ao salvar'
-          : coverUrl
-            ? '4:3 · armazenada no Supabase'
-            : mode === 'create'
-              ? 'Gerada automaticamente via IA ao criar'
-              : 'Proporção 4:3 · WebP automático';
-
-  const goToCreateStep2 = () => {
-    if (!valid) {
-      setShowErrors(true);
-      return;
-    }
-    setShowErrors(false);
-    setStepDirection(1);
-    setCreateStep(2);
-  };
-
-  const goToCreateStep1 = () => {
-    if (saving) return;
-    setStepDirection(-1);
-    setCreateStep(1);
-  };
-
-  const handleCreateStep1KeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleCreateKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Enter') return;
     const target = event.target as HTMLElement | null;
     if (!target || target.tagName !== 'INPUT') return;
-    if (target.dataset.stepInput === 'true') return;
     event.preventDefault();
-    goToCreateStep2();
+    void save();
   };
+
+  const isGeneratingBg = Boolean(goal && generatingCoverGoalIds.has(goal.id));
+  const coverInfo =
+    generatingAi || isGeneratingBg
+      ? 'Gerando capa 4:3...'
+      : compressing
+        ? 'Comprimindo para WebP 4:3'
+        : cover.kind === 'replace'
+          ? `${cover.image.mimeType === 'image/webp' ? 'WebP' : 'JPEG'} · ${cover.image.width}×${cover.image.height} · ${formatBytes(cover.image.sizeBytes)} · não salva`
+          : cover.kind === 'remove'
+            ? 'Capa será removida ao salvar'
+            : coverUrl
+              ? 'Proporção 4:3'
+              : 'Proporção 4:3 · WebP automático';
 
   const header = (
     <div className="border-b border-border px-5 py-4 sm:px-7">
@@ -655,54 +570,47 @@ export function GoalDrawer({
             {draft.title.trim() || (isCreateMode ? 'Nova meta' : 'Meta sem título')}
           </h2>
         </div>
-        <button type="button" onClick={attemptClose} aria-label="Fechar detalhes" className={iconButton}>
+        <button
+          type="button"
+          onClick={attemptClose}
+          aria-label="Fechar detalhes"
+          className={iconButton}
+        >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
 
-      {isCreateMode && (
-        <div className="mt-4 space-y-2">
-          <div className="flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.12em] tabular-nums">
-            <div className="flex items-center gap-2">
-              {createStep === 2 ? (
-                <button
-                  type="button"
-                  onClick={goToCreateStep1}
-                  className="text-text-muted transition-colors hover:text-accent"
-                >
-                  Passo 01
-                </button>
-              ) : (
-                <span className="text-accent">Passo 01 / 02</span>
-              )}
-              {createStep === 2 && (
-                <>
-                  <span aria-hidden="true" className="text-border">/</span>
-                  <span className="text-accent">Passo 02 / 02</span>
-                </>
-              )}
-            </div>
-            <span className="text-text-muted">
-              {createStep === 1 ? 'Objetivo e formato' : 'Capa e propósito'}
-            </span>
-          </div>
+      {!isCreateMode && goal && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2 border-t border-border/80 pt-3">
+          {(() => {
+            const liveCompleted = isGoalCompleted(goal);
+            const liveType = resolveGoalType(goal);
+            const lockedByProgress =
+              liveCompleted &&
+              !goal.completedAt &&
+              ((liveType === 'financeiro' &&
+                goal.targetCents > 0 &&
+                goal.currentCents >= goal.targetCents) ||
+                (liveType === 'contador' &&
+                  (goal.currentCount ?? 0) >= Math.max(1, goal.targetCount ?? 1)));
 
-          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Progresso da criação">
-            <button
-              type="button"
-              onClick={goToCreateStep1}
-              disabled={createStep === 1}
-              aria-label="Voltar ao passo 1"
-              aria-current={createStep === 1 ? 'step' : undefined}
-              className="h-[2px] w-full bg-accent transition-colors disabled:cursor-default"
-            />
-            <span
-              aria-current={createStep === 2 ? 'step' : undefined}
-              className={`h-[2px] w-full transition-colors duration-200 ${
-                createStep === 2 ? 'bg-accent' : 'bg-border'
-              }`}
-            />
-          </div>
+            return (
+              <button
+                type="button"
+                onClick={() => void handleQuickToggleCompleted()}
+                disabled={saving || quickBusy || lockedByProgress}
+                aria-pressed={liveCompleted}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors disabled:opacity-60 ${
+                  liveCompleted
+                    ? 'border-milestone/50 bg-milestone/10 text-milestone hover:border-milestone'
+                    : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
+                }`}
+              >
+                <Check aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+                <span>{liveCompleted ? 'Concluída' : 'Concluir meta'}</span>
+              </button>
+            );
+          })()}
         </div>
       )}
     </div>
@@ -726,7 +634,10 @@ export function GoalDrawer({
       </div>
     </div>
   ) : isCreateMode ? (
-    createStep === 1 ? (
+    <div className="space-y-3">
+      <p className="font-mono text-[11px] text-text-muted">
+        Capa 4:3 e referência personalizada serão geradas automaticamente com IA ao salvar.
+      </p>
       <div className="flex items-center justify-between gap-3">
         <button
           type="button"
@@ -734,39 +645,18 @@ export function GoalDrawer({
           disabled={saving}
           className={buttonClass('ghost')}
         >
-          Descartar
+          Cancelar
         </button>
         <button
           type="button"
-          onClick={goToCreateStep2}
+          onClick={() => void save()}
           disabled={saving}
-          className={buttonClass('primary')}
-        >
-          <span>Continuar</span>
-          <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
-        </button>
-      </div>
-    ) : (
-      <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={goToCreateStep1}
-          disabled={saving}
-          className={buttonClass('secondary')}
-        >
-          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>Voltar</span>
-        </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving || compressing || generatingAi}
           className={buttonClass('primary')}
         >
           {saving ? 'Criando...' : 'Criar meta'}
         </button>
       </div>
-    )
+    </div>
   ) : (
     <div className="flex items-center justify-between gap-3">
       <span className={`${monoLabel} hidden sm:inline`}>
@@ -783,7 +673,7 @@ export function GoalDrawer({
         </button>
         <button
           type="button"
-          onClick={save}
+          onClick={() => void save()}
           disabled={saving || compressing || generatingAi || !dirty}
           className={`${buttonClass('primary')} flex-1 sm:flex-none`}
         >
@@ -793,526 +683,47 @@ export function GoalDrawer({
     </div>
   );
 
-  const stepMotionOffset = prefersReducedMotion ? 0 : 12 * stepDirection;
-  const stepMotionExit = prefersReducedMotion ? 0 : -12 * stepDirection;
-  const stepDuration = prefersReducedMotion ? 0.01 : 0.22;
-
   return (
     <DrawerShell labelledBy={ids.heading} onRequestClose={attemptClose} header={header} footer={footer}>
       {isCreateMode ? (
-        <div className="px-5 py-6 sm:px-7">
-          <AnimatePresence mode="wait" initial={false}>
-            {createStep === 1 ? (
-              <motion.div
-                key="create-step-1"
-                initial={{ opacity: 0, x: stepMotionOffset }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: stepMotionExit }}
-                transition={{ duration: stepDuration, ease: EASE }}
-                onKeyDown={handleCreateStep1KeyDown}
-                className="space-y-6"
-              >
-                {/* 1. Editorial question + prominent title */}
-                <section className="space-y-3" aria-label="Título da meta">
-                  <label
-                    htmlFor={ids.title}
-                    className="block font-serif text-2xl leading-tight tracking-tight text-text-hero sm:text-[1.75rem]"
-                  >
-                    Qual é a sua próxima meta?
-                  </label>
-                  <input
-                    id={ids.title}
-                    type="text"
-                    value={draft.title}
-                    maxLength={80}
-                    onChange={(event) => update('title', event.target.value)}
-                    placeholder="Viajar para o Japão, Ler 12 livros, Correr 10 km..."
-                    aria-invalid={(showErrors && Boolean(titleError)) || undefined}
-                    className={`${inputClass} h-12 text-[15px]`}
-                    data-autofocus=""
-                  />
-                  {showErrors && titleError && (
-                    <p role="alert" className="text-xs text-danger">
-                      {titleError}
-                    </p>
-                  )}
-                </section>
-
-                {/* 2. 2x2 visual format selector */}
-                <section className="space-y-2.5" aria-label="Formato da meta">
-                  <span className={monoLabel}>Formato</span>
-                  <div
-                    role="radiogroup"
-                    aria-label="Formato de acompanhamento"
-                    className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-                  >
-                    {CREATE_FORMATS.map((format) => {
-                      const Icon = format.icon;
-                      const active = createFormat === format.id;
-                      return (
-                        <button
-                          key={format.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => selectCreateFormat(format.id)}
-                          className={`flex flex-col items-start gap-2 rounded-[8px] border p-3.5 text-left transition-colors ${
-                            active
-                              ? 'border-accent bg-accent/[0.06] text-text-hero'
-                              : 'border-border bg-surface text-text-hero hover:border-text-muted/45 hover:bg-bg/70'
-                          }`}
-                        >
-                          <div className="flex w-full items-center justify-between gap-2">
-                            <span
-                              className={`flex h-7 w-7 items-center justify-center rounded-[6px] border ${
-                                active
-                                  ? 'border-accent/40 bg-surface-elevated text-accent'
-                                  : 'border-border bg-bg text-text-muted'
-                              }`}
-                            >
-                              <Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            </span>
-                            <span
-                              aria-hidden="true"
-                              className={`h-2 w-2 rounded-[2px] border ${
-                                active ? 'border-accent bg-accent' : 'border-border'
-                              }`}
-                            />
-                          </div>
-                          <div className="space-y-0.5">
-                            <div className="text-sm font-medium leading-snug text-text-hero">
-                              {format.title}
-                            </div>
-                            <p className="text-xs leading-relaxed text-text-muted">
-                              {format.description}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                {/* 3. Contextual field for the chosen format */}
-                <section className="space-y-4" aria-label="Detalhe principal">
-                  {createFormat === 'valor' && (
-                    <Field
-                      label="Valor alvo"
-                      htmlFor={ids.target}
-                      error={showErrors ? targetError : null}
-                    >
-                      <MoneyInput
-                        id={ids.target}
-                        value={draft.targetCents}
-                        onChange={(cents) => update('targetCents', cents)}
-                        invalid={showErrors && Boolean(targetError)}
-                      />
-                    </Field>
-                  )}
-
-                  {createFormat === 'aquisicao' && (
-                    <Field
-                      label="Valor alvo (opcional)"
-                      htmlFor={ids.target}
-                      hint="Deixe zero se não quiser definir valor."
-                    >
-                      <MoneyInput
-                        id={ids.target}
-                        value={draft.targetCents}
-                        onChange={(cents) => update('targetCents', cents)}
-                      />
-                    </Field>
-                  )}
-
-                  {createFormat === 'contador' && (
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field
-                        label="Meta numérica"
-                        htmlFor={ids.targetCount}
-                        error={showErrors ? targetCountError : null}
-                      >
-                        <input
-                          id={ids.targetCount}
-                          type="number"
-                          min={1}
-                          step={1}
-                          value={draft.targetCount}
-                          onChange={(event) => {
-                            const next = Number.parseInt(event.target.value, 10);
-                            update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
-                          }}
-                          className={`${inputClass} font-mono tabular-nums`}
-                        />
-                      </Field>
-                      <Field label="Unidade" htmlFor={ids.unitLabel}>
-                        <input
-                          id={ids.unitLabel}
-                          type="text"
-                          maxLength={24}
-                          value={draft.unitLabel}
-                          onChange={(event) => update('unitLabel', event.target.value)}
-                          placeholder="Ex.: livros, treinos, horas"
-                          className={inputClass}
-                        />
-                      </Field>
-                    </div>
-                  )}
-
-                  {createFormat === 'marco' && (
-                    <div className="space-y-3 rounded-[8px] border border-border bg-bg p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={monoLabel}>Primeiras etapas (opcional)</span>
-                        {checklistSummary.total > 0 && (
-                          <span className="font-mono text-[10px] text-text-muted tabular-nums">
-                            {checklistSummary.total}{' '}
-                            {checklistSummary.total === 1 ? 'etapa' : 'etapas'}
-                          </span>
-                        )}
-                      </div>
-
-                      {draft.checklistItems.length > 0 && (
-                        <ul className="divide-y divide-border rounded-[6px] border border-border bg-surface">
-                          {draft.checklistItems.map((item) => (
-                            <li key={item.id} className="flex items-center gap-3 px-3 py-2">
-                              <span
-                                aria-hidden="true"
-                                className="h-1.5 w-1.5 shrink-0 bg-accent/60"
-                              />
-                              <span className="min-w-0 flex-1 truncate text-sm text-text-hero">
-                                {item.label}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => removeDraftStep(item.id)}
-                                aria-label={`Remover etapa ${item.label}`}
-                                className="rounded-[4px] p-1 text-text-muted hover:text-danger"
-                              >
-                                <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-
-                      <div className="flex gap-2">
-                        <input
-                          id={ids.newStep}
-                          type="text"
-                          data-step-input="true"
-                          maxLength={80}
-                          value={newStepLabel}
-                          onChange={(event) => setNewStepLabel(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
-                              addChecklistStep();
-                            }
-                          }}
-                          placeholder="Ex.: Definir escopo inicial"
-                          className={inputClass}
-                        />
-                        <button
-                          type="button"
-                          onClick={addChecklistStep}
-                          disabled={!newStepLabel.trim()}
-                          className={`${buttonClass('secondary')} shrink-0`}
-                        >
-                          + Adicionar etapa
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </section>
-
-                {/* 4. Compact context row */}
-                <div className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
-                  <Field label="Categoria" htmlFor={ids.category}>
-                    <SelectBox
-                      id={ids.category}
-                      value={draft.category}
-                      onChange={(event) => update('category', event.target.value as GoalCategory)}
-                    >
-                      {GOAL_CATEGORY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </SelectBox>
-                  </Field>
-                  <Field label="Prioridade" htmlFor={ids.priority}>
-                    <SelectBox
-                      id={ids.priority}
-                      value={draft.priority}
-                      onChange={(event) => update('priority', event.target.value as GoalPriority)}
-                    >
-                      {PRIORITY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </SelectBox>
-                  </Field>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="create-step-2"
-                initial={{ opacity: 0, x: stepMotionOffset }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: stepMotionExit }}
-                transition={{ duration: stepDuration, ease: EASE }}
-                className="space-y-6"
-              >
-                {/* 1. Compact cover preview + AI/upload */}
-                <section className="space-y-3" aria-label="Capa">
-                  <div className="flex items-center justify-between gap-2">
-                    <SectionLabel>Capa 4:3</SectionLabel>
-                    {cover.kind === 'replace' && (
-                      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted tabular-nums">
-                        {`${cover.image.mimeType === 'image/webp' ? 'WebP' : 'JPEG'} · ${formatBytes(cover.image.sizeBytes)}`}
-                      </span>
-                    )}
-                  </div>
-                  <div className="overflow-hidden rounded-[8px] border border-border">
-                    <GoalCover
-                      url={coverUrl}
-                      category={draft.category}
-                      alt={`Capa da meta ${draft.title}`}
-                      generating={generatingAi}
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      ref={fileRef}
-                      id={ids.file}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-                      className="sr-only"
-                      tabIndex={-1}
-                      onChange={handleFile}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleGenerateAiCover}
-                      disabled={compressing || generatingAi}
-                      className={buttonClass('secondary', 'sm')}
-                    >
-                      <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      {generatingAi ? 'Gerando...' : coverUrl ? 'Regenerar com IA' : 'Gerar com IA'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      disabled={compressing || generatingAi}
-                      className={buttonClass('secondary', 'sm')}
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      {coverUrl ? 'Trocar capa' : 'Enviar capa'}
-                    </button>
-                    {coverUrl && (
-                      <button
-                        type="button"
-                        onClick={removeCover}
-                        disabled={generatingAi}
-                        className={buttonClass('ghost', 'sm')}
-                      >
-                        Remover capa
-                      </button>
-                    )}
-                  </div>
-                  {cover.kind !== 'replace' && !generatingAi && (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Se preferir, deixe em branco — geramos uma capa automaticamente ao criar.
-                    </p>
-                  )}
-                </section>
-
-                {/* 2. Deadline + optional financial pace */}
-                <section className="space-y-4 border-t border-border pt-5" aria-label="Prazo e ritmo">
-                  <Field label="Prazo">
-                    <MonthYearSelect
-                      idPrefix="goal-deadline"
-                      value={draft.targetDate}
-                      onChange={(value) => update('targetDate', value)}
-                    />
-                  </Field>
-
-                  {hasMonetaryTarget && (
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field
-                        label="Já guardado"
-                        htmlFor={ids.current}
-                        hint="Opcional — saldo inicial desta meta."
-                      >
-                        <MoneyInput
-                          id={ids.current}
-                          value={draft.currentCents}
-                          onChange={(cents) => update('currentCents', cents)}
-                        />
-                      </Field>
-                      <Field
-                        label="Aporte mensal planejado"
-                        htmlFor={ids.planned}
-                        hint="Opcional — usado na projeção inicial."
-                      >
-                        <MoneyInput
-                          id={ids.planned}
-                          value={draft.plannedMonthlyCents}
-                          onChange={(cents) => update('plannedMonthlyCents', cents)}
-                        />
-                      </Field>
-                    </div>
-                  )}
-                </section>
-
-                {/* 3. Editorial purpose */}
-                <section className="border-t border-border pt-5" aria-label="Propósito">
-                  <Field label="Por que essa meta importa" htmlFor={ids.why}>
-                    <textarea
-                      id={ids.why}
-                      value={draft.why}
-                      maxLength={400}
-                      onChange={(event) => update('why', event.target.value)}
-                      placeholder="O que muda quando você realizar isso?"
-                      className={`${textareaClass} font-serif text-lg leading-snug`}
-                    />
-                  </Field>
-                </section>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      ) : (
-        <div className="space-y-10 px-5 py-6 sm:px-7">
-        {/* Cover */}
-        <section className="space-y-3" aria-label="Capa">
-          <SectionLabel>Capa 4:3</SectionLabel>
-          <div className="overflow-hidden rounded-[8px] border border-border">
-            <GoalCover
-              url={coverUrl}
-              category={draft.category}
-              alt={`Capa da meta ${draft.title}`}
-              generating={generatingAi || isGeneratingBg}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileRef}
-              id={ids.file}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-              className="sr-only"
-              tabIndex={-1}
-              onChange={handleFile}
-            />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={compressing || generatingAi}
-              className={buttonClass('secondary', 'sm')}
+        <div className="space-y-6 px-5 py-6 sm:px-7" onKeyDown={handleCreateKeyDown}>
+          {/* 1. Prominent editorial title */}
+          <section className="space-y-3" aria-label="Título da meta">
+            <label
+              htmlFor={ids.title}
+              className="block font-serif text-2xl leading-tight tracking-tight text-text-hero sm:text-[1.75rem]"
             >
-              <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {coverUrl ? 'Trocar capa' : 'Enviar capa'}
-            </button>
-            <button
-              type="button"
-              onClick={handleGenerateAiCover}
-              disabled={compressing || generatingAi || isGeneratingBg}
-              className={buttonClass('secondary', 'sm')}
-            >
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {generatingAi ? 'Gerando...' : coverUrl ? 'Regenerar com IA' : 'Gerar com IA'}
-            </button>
-            {coverUrl && (
-              <button
-                type="button"
-                onClick={removeCover}
-                disabled={generatingAi}
-                className={buttonClass('ghost', 'sm')}
-              >
-                Remover capa
-              </button>
-            )}
-            <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted tabular-nums">
-              {coverInfo}
-            </span>
-          </div>
-        </section>
-
-        {/* Fields */}
-        <section className="space-y-5" aria-label="Dados da meta">
-          <SectionLabel>Dados da meta</SectionLabel>
-
-          <Field label="Modo de acompanhamento">
-            <div
-              role="radiogroup"
-              aria-label="Tipo de meta"
-              className="grid grid-cols-3 overflow-hidden rounded-[6px] border border-border bg-border"
-              style={{ gap: '1px' }}
-            >
-              {GOAL_TYPE_OPTIONS.map((option) => {
-                const active = draft.goalType === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => update('goalType', option.value)}
-                    className={`flex h-9 items-center justify-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
-                      active
-                        ? 'bg-surface-elevated text-text-hero'
-                        : 'bg-surface text-text-muted hover:text-text-hero'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 ${active ? 'bg-accent' : 'border border-text-muted/50'}`}
-                    />
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-
-          <Field label="Título" htmlFor={ids.title} error={showErrors ? titleError : null}>
+              Qual é a sua próxima meta?
+            </label>
             <input
               id={ids.title}
               type="text"
               value={draft.title}
               maxLength={80}
               onChange={(event) => update('title', event.target.value)}
-              placeholder={
-                isCounterType
-                  ? 'Ex.: Fazer 5 corridas de 5km'
-                  : isMilestoneType
-                    ? 'Ex.: Matricular na academia'
-                    : 'Ex.: Viagem de inverno'
-              }
+              placeholder="Ex.: Praticar 5 corridas de 5km, Viajar para o Japão..."
               aria-invalid={(showErrors && Boolean(titleError)) || undefined}
-              className={inputClass}
+              className={`${inputClass} h-12 text-[15px]`}
+              data-autofocus=""
             />
-          </Field>
+            {showErrors && titleError && (
+              <p role="alert" className="text-xs text-danger">
+                {titleError}
+              </p>
+            )}
+          </section>
 
-          <Field label="Linha de apoio (opcional)" htmlFor={ids.subtitle}>
-            <input
-              id={ids.subtitle}
-              type="text"
-              value={draft.subtitle}
-              maxLength={60}
-              onChange={(event) => update('subtitle', event.target.value)}
-              placeholder="Ex.: Ushuaia e El Calafate"
-              className={inputClass}
-            />
-          </Field>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Categoria" htmlFor={ids.category}>
+          {/* 2. Category (automatically syncs tracking mode) + Como acompanhar */}
+          <section className="space-y-4" aria-label="Categoria e acompanhamento">
+            <Field
+              label="Categoria"
+              htmlFor={ids.category}
+              hint="Define o formato de acompanhamento automaticamente — ajuste abaixo se preferir."
+            >
               <SelectBox
                 id={ids.category}
                 value={draft.category}
-                onChange={(event) => update('category', event.target.value as GoalCategory)}
+                onChange={(event) => handleCategoryChange(event.target.value as GoalCategory)}
               >
                 {GOAL_CATEGORY_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -1321,556 +732,782 @@ export function GoalDrawer({
                 ))}
               </SelectBox>
             </Field>
-            <Field label="Prioridade" htmlFor={ids.priority}>
-              <SelectBox
-                id={ids.priority}
-                value={draft.priority}
-                onChange={(event) => update('priority', event.target.value as GoalPriority)}
+
+            <div className="space-y-2">
+              <span className={monoLabel}>Como acompanhar</span>
+              <div
+                role="radiogroup"
+                aria-label="Como acompanhar"
+                className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-[6px] border border-border bg-surface"
               >
-                {PRIORITY_OPTIONS.map((option) => (
+                {GOAL_TYPE_OPTIONS.map((option) => {
+                  const active = draft.goalType === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => update('goalType', option.value)}
+                      className={`relative flex h-10 items-center justify-center gap-1.5 bg-transparent px-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
+                        active
+                          ? 'font-medium text-text-hero'
+                          : 'text-text-muted hover:text-text-hero'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="goal-type-active"
+                          aria-hidden="true"
+                          transition={{ duration: 0.24, ease: EASE }}
+                          className="absolute inset-0 bg-surface-elevated"
+                        />
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className={`relative z-10 h-1.5 w-1.5 shrink-0 transition-colors ${
+                          active ? 'bg-accent' : 'border border-text-muted/50'
+                        }`}
+                      />
+                      <span className="relative z-10 truncate">{option.createLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Contextual field according to selected format */}
+          <AnimatePresence mode="wait" initial={false}>
+            {(isFinancialType || isCounterType) && (
+              <motion.section
+                key={draft.goalType}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: EASE }}
+                className="space-y-4 border-t border-border pt-5"
+                aria-label="Detalhe do acompanhamento"
+              >
+                {isFinancialType && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Valor alvo (opcional)"
+                      htmlFor={ids.target}
+                      hint="Deixe zero se ainda não quiser definir valor."
+                    >
+                      <MoneyInput
+                        id={ids.target}
+                        value={draft.targetCents}
+                        onChange={(cents) => update('targetCents', cents)}
+                      />
+                    </Field>
+                    <AnimatePresence initial={false}>
+                      {draft.targetCents > 0 && (
+                        <motion.div
+                          key="initial-saved-field"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.2, ease: EASE }}
+                        >
+                          <Field
+                            label="Já guardado (opcional)"
+                            htmlFor={ids.current}
+                            hint="Saldo inicial reservado para esta meta."
+                          >
+                            <MoneyInput
+                              id={ids.current}
+                              value={draft.currentCents}
+                              onChange={(cents) => update('currentCents', cents)}
+                            />
+                          </Field>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
+
+                {isCounterType && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Meta numérica"
+                      htmlFor={ids.targetCount}
+                      error={showErrors ? targetCountError : null}
+                    >
+                      <input
+                        id={ids.targetCount}
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={draft.targetCount}
+                        onChange={(event) => {
+                          const next = Number.parseInt(event.target.value, 10);
+                          update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
+                        }}
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </Field>
+                    <Field label="Unidade" htmlFor={ids.unitLabel}>
+                      <input
+                        id={ids.unitLabel}
+                        type="text"
+                        maxLength={24}
+                        value={draft.unitLabel}
+                        onChange={(event) => update('unitLabel', event.target.value)}
+                        placeholder="Ex.: corridas, livros, treinos"
+                        className={inputClass}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </div>
+      ) : (
+        <div className="space-y-10 px-5 py-6 sm:px-7">
+          {/* Cover (edit mode only) */}
+          <section className="space-y-3" aria-label="Capa">
+            <SectionLabel>Capa 4:3</SectionLabel>
+            <div className="overflow-hidden rounded-[8px] border border-border">
+              <GoalCover
+                url={coverUrl}
+                category={draft.category}
+                alt={`Capa da meta ${draft.title}`}
+                generating={generatingAi || isGeneratingBg}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileRef}
+                id={ids.file}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                className="sr-only"
+                tabIndex={-1}
+                onChange={handleFile}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={compressing || generatingAi}
+                className={buttonClass('secondary', 'sm')}
+              >
+                <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {coverUrl ? 'Trocar capa' : 'Enviar capa'}
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerateAiCover}
+                disabled={compressing || generatingAi || isGeneratingBg}
+                className={buttonClass('secondary', 'sm')}
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {generatingAi ? 'Gerando...' : coverUrl ? 'Regenerar com IA' : 'Gerar com IA'}
+              </button>
+              {coverUrl && (
+                <button
+                  type="button"
+                  onClick={removeCover}
+                  disabled={generatingAi}
+                  className={buttonClass('ghost', 'sm')}
+                >
+                  Remover capa
+                </button>
+              )}
+              <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted tabular-nums">
+                {coverInfo}
+              </span>
+            </div>
+          </section>
+
+          {/* Personalized HTML Reference Guide */}
+          {goal && (
+            <section className="space-y-3" aria-label="Referência da meta">
+              <SectionLabel
+                aside={
+                  <button
+                    type="button"
+                    onClick={() => void handleRegenerateGuide()}
+                    disabled={isGeneratingGuide}
+                    className={buttonClass('secondary', 'sm')}
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${isGeneratingGuide ? 'animate-spin' : ''}`}
+                      strokeWidth={1.75}
+                    />
+                    {isGeneratingGuide
+                      ? 'Gerando...'
+                      : sanitizedReferenceHtml
+                        ? 'Regenerar referência'
+                        : 'Gerar referência'}
+                  </button>
+                }
+              >
+                Referência personalizada
+              </SectionLabel>
+
+              <AnimatePresence mode="wait" initial={false}>
+                {isGeneratingGuide ? (
+                  <motion.div
+                    key="guide-loading"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.2, ease: EASE }}
+                    className="space-y-3 rounded-[8px] border border-border bg-bg px-4 py-5"
+                  >
+                    <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-text-muted">
+                      <Sparkles className="h-3.5 w-3.5 animate-pulse text-accent" strokeWidth={1.75} />
+                      <span>Montando referência personalizada...</span>
+                    </div>
+                    <div className="space-y-2" aria-hidden="true">
+                      <div className="editorial-shimmer h-3.5 w-4/5 rounded-[4px]" />
+                      <div className="editorial-shimmer h-3 w-full rounded-[4px]" />
+                      <div className="editorial-shimmer h-3 w-2/3 rounded-[4px]" />
+                    </div>
+                  </motion.div>
+                ) : sanitizedReferenceHtml ? (
+                  <motion.div
+                    key="guide-content"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.32, ease: EASE }}
+                    className="goal-reference-html rounded-[8px] border border-border bg-bg px-4 py-4"
+                    dangerouslySetInnerHTML={{ __html: sanitizedReferenceHtml }}
+                  />
+                ) : (
+                  <motion.div
+                    key="guide-empty"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.2, ease: EASE }}
+                    className="flex flex-col gap-3 rounded-[8px] border border-dashed border-border bg-bg px-4 py-5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p className="text-sm text-text-muted">
+                      Nenhuma referência personalizada gerada para esta meta ainda.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleRegenerateGuide()}
+                      className={`${buttonClass('secondary', 'sm')} shrink-0 self-start sm:self-auto`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Gerar agora
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
+          )}
+
+          {/* Fields */}
+          <section className="space-y-5" aria-label="Dados da meta">
+            <SectionLabel>Dados da meta</SectionLabel>
+
+            <Field label="Título" htmlFor={ids.title} error={showErrors ? titleError : null}>
+              <input
+                id={ids.title}
+                type="text"
+                value={draft.title}
+                maxLength={80}
+                onChange={(event) => update('title', event.target.value)}
+                placeholder={
+                  isCounterType
+                    ? 'Ex.: Praticar 5 corridas de 5km'
+                    : isMilestoneType
+                      ? 'Ex.: Matricular na academia'
+                      : 'Ex.: Viagem de inverno'
+                }
+                aria-invalid={(showErrors && Boolean(titleError)) || undefined}
+                className={inputClass}
+              />
+            </Field>
+
+            <Field label="Linha de apoio (opcional)" htmlFor={ids.subtitle}>
+              <input
+                id={ids.subtitle}
+                type="text"
+                value={draft.subtitle}
+                maxLength={60}
+                onChange={(event) => update('subtitle', event.target.value)}
+                placeholder="Ex.: Ushuaia e El Calafate"
+                className={inputClass}
+              />
+            </Field>
+
+            <Field
+              label="Categoria"
+              htmlFor={ids.category}
+              hint="Alterar a categoria ajusta o formato de acompanhamento automaticamente."
+            >
+              <SelectBox
+                id={ids.category}
+                value={draft.category}
+                onChange={(event) => handleCategoryChange(event.target.value as GoalCategory)}
+              >
+                {GOAL_CATEGORY_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
               </SelectBox>
             </Field>
-          </div>
 
-          {isFinancialType && (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field
-                  label={draft.category === 'wishlist' ? 'Valor alvo (opcional)' : 'Valor alvo'}
-                  htmlFor={ids.target}
-                  error={showErrors ? targetError : null}
-                  hint={
-                    draft.category === 'wishlist'
-                      ? 'Deixe zero se não quiser definir valor.'
-                      : undefined
-                  }
-                >
-                  <MoneyInput
-                    id={ids.target}
-                    value={draft.targetCents}
-                    onChange={(cents) => update('targetCents', cents)}
-                    invalid={showErrors && Boolean(targetError)}
-                  />
-                </Field>
-                <Field label="Prazo">
-                  <MonthYearSelect
-                    idPrefix="goal-deadline"
-                    value={draft.targetDate}
-                    onChange={(value) => update('targetDate', value)}
-                  />
-                </Field>
+            <Field label="Como acompanhar">
+              <div
+                role="radiogroup"
+                aria-label="Como acompanhar"
+                className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-[6px] border border-border bg-surface"
+              >
+                {GOAL_TYPE_OPTIONS.map((option) => {
+                  const active = draft.goalType === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => update('goalType', option.value)}
+                      className={`relative flex h-9 items-center justify-center gap-1.5 bg-transparent px-2 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
+                        active
+                          ? 'font-medium text-text-hero'
+                          : 'text-text-muted hover:text-text-hero'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="goal-type-active"
+                          aria-hidden="true"
+                          transition={{ duration: 0.24, ease: EASE }}
+                          className="absolute inset-0 bg-surface-elevated"
+                        />
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className={`relative z-10 h-1.5 w-1.5 shrink-0 transition-colors ${
+                          active ? 'bg-accent' : 'border border-text-muted/50'
+                        }`}
+                      />
+                      <span className="relative z-10 truncate">{option.label}</span>
+                    </button>
+                  );
+                })}
               </div>
+            </Field>
 
-              {hasMonetaryTarget ? (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Reservado" hint="Muda apenas por meio de aportes.">
-                    <div className="flex h-10 items-center rounded-[6px] border border-dashed border-border px-3 text-sm">
-                      <Money cents={currentCents} className="text-text-hero" />
-                    </div>
-                  </Field>
+            <AnimatePresence mode="wait" initial={false}>
+              {isFinancialType && (
+                <motion.div
+                  key="edit-financial-fields"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="space-y-5"
+                >
                   <Field
-                    label="Aporte planejado (opcional)"
-                    htmlFor={ids.planned}
-                    hint="Usado para projetar o ritmo sem histórico."
+                    label="Valor alvo (opcional)"
+                    htmlFor={ids.target}
+                    hint="Deixe zero se não quiser definir valor."
                   >
                     <MoneyInput
-                      id={ids.planned}
-                      value={draft.plannedMonthlyCents}
-                      onChange={(cents) => update('plannedMonthlyCents', cents)}
+                      id={ids.target}
+                      value={draft.targetCents}
+                      onChange={(cents) => update('targetCents', cents)}
                     />
                   </Field>
-                </div>
-              ) : isWishlistNoPriceDraft ? (
-                <div className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-bg px-4 py-3">
-                  <div>
-                    <div className={monoLabel}>Status do item</div>
-                    <p className="mt-0.5 text-xs text-text-muted">
-                      {draft.completedAt ? 'Aquisição concluída.' : 'Pendente de aquisição.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-pressed={Boolean(draft.completedAt)}
-                    onClick={() =>
-                      update('completedAt', draft.completedAt ? null : new Date().toISOString())
-                    }
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors ${
-                      draft.completedAt
-                        ? 'border-milestone/50 bg-milestone/10 text-milestone'
-                        : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
-                    }`}
-                  >
-                    {draft.completedAt && <Check className="h-3.5 w-3.5" strokeWidth={1.75} />}
-                    {draft.completedAt ? 'Adquirida' : 'Marcar adquirida'}
-                  </button>
-                </div>
-              ) : null}
-            </>
-          )}
 
-          {isCounterType && (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field
-                  label="Meta numérica"
-                  htmlFor={ids.targetCount}
-                  error={showErrors ? targetCountError : null}
-                >
-                  <input
-                    id={ids.targetCount}
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={draft.targetCount}
-                    onChange={(event) => {
-                      const next = Number.parseInt(event.target.value, 10);
-                      update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
-                    }}
-                    className={`${inputClass} font-mono tabular-nums`}
-                  />
-                </Field>
-                <Field label="Unidade" htmlFor={ids.unitLabel}>
-                  <input
-                    id={ids.unitLabel}
-                    type="text"
-                    maxLength={24}
-                    value={draft.unitLabel}
-                    onChange={(event) => update('unitLabel', event.target.value)}
-                    placeholder="Ex.: corridas, livros"
-                    className={inputClass}
-                  />
-                </Field>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Progresso atual" htmlFor={ids.currentCount}>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => update('currentCount', Math.max(0, draft.currentCount - 1))}
-                      disabled={draft.currentCount <= 0}
-                      aria-label="Diminuir contador"
-                      className={`${iconButton} h-10 w-10 shrink-0 disabled:opacity-40`}
-                    >
-                      <Minus className="h-4 w-4" strokeWidth={1.75} />
-                    </button>
-                    <input
-                      id={ids.currentCount}
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={draft.currentCount}
-                      onChange={(event) => {
-                        const next = Number.parseInt(event.target.value, 10);
-                        update('currentCount', Number.isFinite(next) ? Math.max(0, next) : 0);
-                      }}
-                      className={`${inputClass} text-center font-mono tabular-nums`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => update('currentCount', draft.currentCount + 1)}
-                      aria-label="Incrementar contador"
-                      className={`${iconButton} h-10 w-10 shrink-0`}
-                    >
-                      <Plus className="h-4 w-4" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </Field>
-                <Field label="Prazo">
-                  <MonthYearSelect
-                    idPrefix="goal-deadline"
-                    value={draft.targetDate}
-                    onChange={(value) => update('targetDate', value)}
-                  />
-                </Field>
-              </div>
-            </>
-          )}
-
-          {isMilestoneType && (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Prazo">
-                  <MonthYearSelect
-                    idPrefix="goal-deadline"
-                    value={draft.targetDate}
-                    onChange={(value) => update('targetDate', value)}
-                  />
-                </Field>
-                <Field label="Status">
-                  <button
-                    type="button"
-                    aria-pressed={Boolean(draft.completedAt)}
-                    onClick={() => {
-                      const nextDone = !draft.completedAt;
-                      setDraft((prev) => ({
-                        ...prev,
-                        completedAt: nextDone ? new Date().toISOString() : null,
-                        checklistItems:
-                          prev.checklistItems.length > 0
-                            ? prev.checklistItems.map((item) => ({ ...item, done: nextDone }))
-                            : prev.checklistItems,
-                      }));
-                      setConfirmClose(false);
-                    }}
-                    className={`flex h-10 w-full items-center justify-center gap-2 rounded-[6px] border px-3 text-sm font-medium transition-colors ${
-                      draft.completedAt
-                        ? 'border-milestone/50 bg-milestone/10 text-milestone'
-                        : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
-                    }`}
-                  >
-                    {draft.completedAt && <Check className="h-4 w-4" strokeWidth={1.75} />}
-                    {draft.completedAt ? 'Concluída' : 'Marcar como concluída'}
-                  </button>
-                </Field>
-              </div>
-
-              <div className="space-y-3 rounded-[8px] border border-border bg-bg p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className={monoLabel}>Sub-etapas (opcional)</span>
-                  {checklistSummary.total > 0 && (
-                    <span className="font-mono text-[11px] text-text-muted tabular-nums">
-                      {checklistSummary.done} / {checklistSummary.total} etapas
-                    </span>
-                  )}
-                </div>
-
-                {draft.checklistItems.length > 0 && (
-                  <ul className="divide-y divide-border rounded-[6px] border border-border bg-surface">
-                    {draft.checklistItems.map((item) => (
-                      <li key={item.id} className="flex items-center gap-3 px-3 py-2.5">
-                        <input
-                          type="checkbox"
-                          checked={item.done}
-                          onChange={() => toggleDraftStep(item.id)}
-                          className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                  {hasMonetaryTarget ? (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Reservado" hint="Muda apenas por meio de aportes.">
+                        <div className="flex h-10 items-center rounded-[6px] border border-dashed border-border px-3 text-sm">
+                          <Money cents={currentCents} className="text-text-hero" />
+                        </div>
+                      </Field>
+                      <Field
+                        label="Aporte planejado (opcional)"
+                        htmlFor={ids.planned}
+                        hint="Usado para projetar o ritmo sem histórico."
+                      >
+                        <MoneyInput
+                          id={ids.planned}
+                          value={draft.plannedMonthlyCents}
+                          onChange={(cents) => update('plannedMonthlyCents', cents)}
                         />
-                        <span
-                          className={`min-w-0 flex-1 text-sm ${
-                            item.done ? 'text-text-muted line-through' : 'text-text-hero'
-                          }`}
-                        >
-                          {item.label}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeDraftStep(item.id)}
-                          aria-label={`Remover etapa ${item.label}`}
-                          className="rounded-[4px] p-1 text-text-muted hover:text-danger"
-                        >
-                          <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <div className="flex gap-2">
-                  <input
-                    id={ids.newStep}
-                    type="text"
-                    maxLength={80}
-                    value={newStepLabel}
-                    onChange={(event) => setNewStepLabel(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        addChecklistStep();
-                      }
-                    }}
-                    placeholder="Ex.: Pesquisar academias próximas"
-                    className={inputClass}
-                  />
-                  <button
-                    type="button"
-                    onClick={addChecklistStep}
-                    disabled={!newStepLabel.trim()}
-                    className={`${buttonClass('secondary')} shrink-0`}
-                  >
-                    Adicionar
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          <Field label="Por que essa meta importa" htmlFor={ids.why}>
-            <textarea
-              id={ids.why}
-              value={draft.why}
-              maxLength={400}
-              onChange={(event) => update('why', event.target.value)}
-              placeholder="Escreva o propósito em uma ou duas frases."
-              className={`${textareaClass} font-serif text-lg leading-snug`}
-            />
-          </Field>
-        </section>
-
-        {/* Progress + contribution (monetary goals only) */}
-        {hasMonetaryTarget && mode === 'edit' && goal && (
-          <section className="space-y-4" aria-label="Progresso">
-            <SectionLabel
-              aside={
-                <button
-                  type="button"
-                  onClick={() => onRequestAporte(goal.id)}
-                  className={buttonClass('secondary', 'sm')}
-                >
-                  + Aportar
-                </button>
-              }
-            >
-              Progresso
-            </SectionLabel>
-            <div className="space-y-3 rounded-[8px] border border-border px-4 py-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <div className="text-base">
-                  <Money cents={currentCents} className="text-text-hero" />
-                  <span className="font-mono text-text-muted"> / </span>
-                  <Money cents={draft.targetCents} className="text-text-muted" />
-                </div>
-                <span className="font-mono text-sm text-text-hero tabular-nums">
-                  {formatPercentPTBR(metrics.progressPercent)}
-                </span>
-              </div>
-              <ProgressBar percent={metrics.progressPercent} ticks label="Progresso da meta" />
-              <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px] text-text-muted tabular-nums">
-                <span>
-                  Faltam <Money cents={metrics.remainingCents} />
-                </span>
-                <span>
-                  {metrics.monthsRemaining} {metrics.monthsRemaining === 1 ? 'mês' : 'meses'} até{' '}
-                  {formatMonthYear(draft.targetDate)}
-                </span>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Progress preview for counter / checklist goals */}
-        {isCounterType && (
-          <section className="space-y-4" aria-label="Progresso do contador">
-            <SectionLabel>Progresso</SectionLabel>
-            <div className="space-y-3 rounded-[8px] border border-border px-4 py-4">
-              <div className="flex items-baseline justify-between gap-3 font-mono tabular-nums">
-                <div className="text-base">
-                  <span className="text-text-hero">{draft.currentCount}</span>
-                  <span className="text-text-muted"> / {Math.max(1, draft.targetCount)}</span>
-                  {draft.unitLabel.trim() && (
-                    <span className="text-text-muted"> {draft.unitLabel.trim()}</span>
-                  )}
-                </div>
-                <span className="text-sm text-text-hero">
-                  {formatPercentPTBR(metrics.progressPercent)}
-                </span>
-              </div>
-              <ProgressBar percent={metrics.progressPercent} ticks label="Progresso do contador" />
-              <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px] text-text-muted tabular-nums">
-                <span>
-                  {Math.max(0, Math.max(1, draft.targetCount) - draft.currentCount) === 0
-                    ? 'Meta atingida'
-                    : `Faltam ${Math.max(1, draft.targetCount) - draft.currentCount}${draft.unitLabel.trim() ? ` ${draft.unitLabel.trim()}` : ''}`}
-                </span>
-                <span>
-                  {metrics.monthsRemaining} {metrics.monthsRemaining === 1 ? 'mês' : 'meses'} até{' '}
-                  {formatMonthYear(draft.targetDate)}
-                </span>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {isMilestoneType && checklistSummary.total > 0 && (
-          <section className="space-y-4" aria-label="Progresso das etapas">
-            <SectionLabel>Progresso das etapas</SectionLabel>
-            <div className="space-y-3 rounded-[8px] border border-border px-4 py-4">
-              <div className="flex items-baseline justify-between gap-3 font-mono tabular-nums">
-                <span className="text-base text-text-hero">
-                  {checklistSummary.done} / {checklistSummary.total} etapas
-                </span>
-                <span className="text-sm text-text-hero">
-                  {formatPercentPTBR(metrics.progressPercent)}
-                </span>
-              </div>
-              <ProgressBar percent={metrics.progressPercent} label="Progresso das etapas" />
-            </div>
-          </section>
-        )}
-
-        {/* Milestones (monetary goals only) */}
-        {hasMonetaryTarget && (
-          <section className="space-y-4" aria-label="Marcos">
-            <SectionLabel>Marcos intermediários</SectionLabel>
-            <ol className="divide-y divide-border rounded-[8px] border border-border">
-              {metrics.milestones.map((milestone) => (
-                <li
-                  key={milestone.percent}
-                  className="grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3"
-                >
-                  <span
-                    className={`font-mono text-lg tabular-nums ${
-                      milestone.reached ? 'text-milestone' : 'text-text-hero'
-                    }`}
-                  >
-                    {milestone.percent}%
-                  </span>
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="h-[3px] w-full bg-bg-subtle">
-                      <div
-                        className={`h-full ${milestone.reached ? 'bg-milestone' : 'bg-accent/70'}`}
-                        style={{ width: `${milestone.bandProgress * 100}%` }}
-                      />
+                      </Field>
                     </div>
-                    <Money cents={milestone.thresholdCents} className="text-xs text-text-muted" />
-                  </div>
-                  <span
-                    className={`text-right font-mono text-[10px] uppercase tracking-[0.1em] ${
-                      milestone.reached ? 'text-milestone' : 'text-text-muted'
-                    }`}
-                  >
-                    {milestone.reached ? (
-                      'Alcançado'
-                    ) : (
-                      <>
-                        Faltam
-                        <br />
-                        <Money cents={milestone.remainingCents} />
-                      </>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-
-        {/* Simulator (monetary goals only) */}
-        {hasMonetaryTarget && (
-          <section className="space-y-4" aria-label="Simulador">
-            <SectionLabel>Simulador rápido</SectionLabel>
-            <div className="space-y-4 rounded-[8px] border border-border bg-bg px-4 py-4">
-              <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <Field label="Aporte mensal simulado" htmlFor={ids.sim}>
-                  <MoneyInput
-                    id={ids.sim}
-                    value={simValue}
-                    onChange={(cents) => {
-                      setSimTouched(true);
-                      setSimMonthly(cents);
-                    }}
-                  />
-                </Field>
-                {simTouched && (
-                  <button
-                    type="button"
-                    onClick={() => setSimTouched(false)}
-                    className={buttonClass('ghost', 'sm')}
-                  >
-                    Usar ritmo necessário
-                  </button>
-                )}
-              </div>
-              <p className="font-serif text-xl leading-snug text-text-hero">
-                {metrics.remainingCents === 0 && draft.targetCents > 0 ? (
-                  'Meta concluída. Nenhum aporte adicional é necessário.'
-                ) : simCompletion ? (
-                  <>
-                    Aportando{' '}
-                    <Money cents={simValue} className="text-base" />
-                    /mês, concluo em{' '}
-                    <span className="font-mono text-base tabular-nums">
-                      {formatMonthYear(simCompletion)}
-                    </span>
-                    .
-                  </>
-                ) : (
-                  'Informe um aporte mensal para projetar a conclusão.'
-                )}
-              </p>
-              {simDelta !== null && (
-                <p
-                  className={`font-mono text-[11px] uppercase tracking-[0.1em] ${
-                    simDelta > 0 ? 'text-danger' : 'text-text-muted'
-                  }`}
-                >
-                  {formatMonthsDelta(simDelta)} · prazo {formatMonthYear(draft.targetDate)}
-                </p>
+                  ) : isZeroTargetFinancialDraft ? (
+                    <div className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-bg px-4 py-3">
+                      <div>
+                        <div className={monoLabel}>Status da meta</div>
+                        <p className="mt-0.5 text-xs text-text-muted">
+                          {draft.completedAt ? 'Meta concluída.' : 'Sem valor definido.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(draft.completedAt)}
+                        onClick={() =>
+                          update('completedAt', draft.completedAt ? null : new Date().toISOString())
+                        }
+                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors ${
+                          draft.completedAt
+                            ? 'border-milestone/50 bg-milestone/10 text-milestone'
+                            : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
+                        }`}
+                      >
+                        {draft.completedAt && <Check className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                        {draft.completedAt
+                          ? draft.category === 'wishlist'
+                            ? 'Adquirida'
+                            : 'Concluída'
+                          : draft.category === 'wishlist'
+                            ? 'Marcar adquirida'
+                            : 'Marcar concluída'}
+                      </button>
+                    </div>
+                  ) : null}
+                </motion.div>
               )}
-            </div>
-          </section>
-        )}
 
-        {/* History (monetary goals only) */}
-        {hasMonetaryTarget && mode === 'edit' && goal && (
-          <section className="space-y-4" aria-label="Histórico de aportes">
-            <SectionLabel
-              aside={
-                history.length > 0 ? (
-                  <Money cents={historyTotal} className="text-xs text-text-muted" />
-                ) : undefined
-              }
-            >
-              Histórico de aportes
-            </SectionLabel>
-            {history.length === 0 ? (
-              <p className="rounded-[8px] border border-dashed border-border px-4 py-5 text-sm text-text-muted">
-                Nenhum aporte registrado ainda. Use + Aportar ou distribua a sobra do mês no Caixa.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border rounded-[8px] border border-border">
-                {history.map((item) => (
-                  <li
-                    key={item.id}
-                    className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3"
-                  >
-                    <span className="font-mono text-xs text-text-muted tabular-nums">
-                      {formatFullDate(item.date)}
-                    </span>
-                    <span className="truncate text-sm text-text-hero">{item.description}</span>
-                    <Money cents={item.amountCents} sign="plus" className="text-sm text-accent" />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
-        {/* Delete */}
-        {mode === 'edit' && goal && (
-          <section className="space-y-3 border-t border-border pt-6" aria-label="Excluir meta">
-            <AnimatePresence initial={false} mode="wait">
-              {confirmDelete ? (
-                <InlineConfirm
-                  key="confirm"
-                  message={
-                    hasMonetaryTarget
-                      ? 'Excluir esta meta definitivamente? Os aportes já registrados permanecem no Caixa.'
-                      : 'Excluir esta meta definitivamente?'
-                  }
-                  confirmLabel="Excluir meta"
-                  onConfirm={handleDelete}
-                  onCancel={() => setConfirmDelete(false)}
-                  busy={saving}
-                />
-              ) : (
-                <button
-                  key="trigger"
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-2 text-xs text-text-muted transition-colors hover:text-danger"
+              {isCounterType && (
+                <motion.div
+                  key="edit-counter-fields"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="space-y-5"
                 >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Excluir meta
-                </button>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Meta numérica"
+                      htmlFor={ids.targetCount}
+                      error={showErrors ? targetCountError : null}
+                    >
+                      <input
+                        id={ids.targetCount}
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={draft.targetCount}
+                        onChange={(event) => {
+                          const next = Number.parseInt(event.target.value, 10);
+                          update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
+                        }}
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </Field>
+                    <Field label="Unidade" htmlFor={ids.unitLabel}>
+                      <input
+                        id={ids.unitLabel}
+                        type="text"
+                        maxLength={24}
+                        value={draft.unitLabel}
+                        onChange={(event) => update('unitLabel', event.target.value)}
+                        placeholder="Ex.: corridas, livros, treinos"
+                        className={inputClass}
+                      />
+                    </Field>
+                  </div>
+
+                  <Field label="Progresso atual" htmlFor={ids.currentCount}>
+                    <div className="flex max-w-xs items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => update('currentCount', Math.max(0, draft.currentCount - 1))}
+                        disabled={draft.currentCount <= 0}
+                        aria-label="Diminuir contador"
+                        className={`${iconButton} h-10 w-10 shrink-0 disabled:opacity-40`}
+                      >
+                        <Minus className="h-4 w-4" strokeWidth={1.75} />
+                      </button>
+                      <input
+                        id={ids.currentCount}
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={draft.currentCount}
+                        onChange={(event) => {
+                          const next = Number.parseInt(event.target.value, 10);
+                          update('currentCount', Number.isFinite(next) ? Math.max(0, next) : 0);
+                        }}
+                        className={`${inputClass} text-center font-mono tabular-nums`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => update('currentCount', draft.currentCount + 1)}
+                        aria-label="Incrementar contador"
+                        className={`${iconButton} h-10 w-10 shrink-0`}
+                      >
+                        <Plus className="h-4 w-4" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  </Field>
+                </motion.div>
+              )}
+
+              {isMilestoneType && (
+                <motion.div
+                  key="edit-milestone-fields"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                >
+                  <Field label="Status">
+                    <button
+                      type="button"
+                      aria-pressed={Boolean(draft.completedAt)}
+                      onClick={() =>
+                        update('completedAt', draft.completedAt ? null : new Date().toISOString())
+                      }
+                      className={`flex h-10 w-full items-center justify-center gap-2 rounded-[6px] border px-3 text-sm font-medium transition-colors ${
+                        draft.completedAt
+                          ? 'border-milestone/50 bg-milestone/10 text-milestone'
+                          : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
+                      }`}
+                    >
+                      {draft.completedAt && <Check className="h-4 w-4" strokeWidth={1.75} />}
+                      {draft.completedAt ? 'Concluída' : 'Marcar como concluída'}
+                    </button>
+                  </Field>
+                </motion.div>
               )}
             </AnimatePresence>
           </section>
-        )}
-      </div>
+
+          {/* Progress + contribution (monetary goals only) */}
+          {hasMonetaryTarget && mode === 'edit' && goal && (
+            <section className="space-y-4" aria-label="Progresso">
+              <SectionLabel
+                aside={
+                  <button
+                    type="button"
+                    onClick={() => onRequestAporte(goal.id)}
+                    className={buttonClass('secondary', 'sm')}
+                  >
+                    + Aportar
+                  </button>
+                }
+              >
+                Progresso
+              </SectionLabel>
+              <div className="space-y-3 rounded-[8px] border border-border px-4 py-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="text-base">
+                    <Money cents={currentCents} className="text-text-hero" />
+                    <span className="font-mono text-text-muted"> / </span>
+                    <Money cents={draft.targetCents} className="text-text-muted" />
+                  </div>
+                  <span className="font-mono text-sm text-text-hero tabular-nums">
+                    {formatPercentPTBR(metrics.progressPercent)}
+                  </span>
+                </div>
+                <ProgressBar percent={metrics.progressPercent} ticks label="Progresso da meta" />
+                <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px] text-text-muted tabular-nums">
+                  <span>
+                    Faltam <Money cents={metrics.remainingCents} />
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Progress preview for counter goals */}
+          {isCounterType && (
+            <section className="space-y-4" aria-label="Progresso do contador">
+              <SectionLabel>Progresso</SectionLabel>
+              <div className="space-y-3 rounded-[8px] border border-border px-4 py-4">
+                <div className="flex items-baseline justify-between gap-3 font-mono tabular-nums">
+                  <div className="text-base">
+                    <span className="text-text-hero">{draft.currentCount}</span>
+                    <span className="text-text-muted"> / {Math.max(1, draft.targetCount)}</span>
+                    {draft.unitLabel.trim() && (
+                      <span className="text-text-muted"> {draft.unitLabel.trim()}</span>
+                    )}
+                  </div>
+                  <span className="text-sm text-text-hero">
+                    {formatPercentPTBR(metrics.progressPercent)}
+                  </span>
+                </div>
+                <ProgressBar percent={metrics.progressPercent} ticks label="Progresso do contador" />
+                <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px] text-text-muted tabular-nums">
+                  <span>
+                    {Math.max(0, Math.max(1, draft.targetCount) - draft.currentCount) === 0
+                      ? 'Meta atingida'
+                      : `Faltam ${Math.max(1, draft.targetCount) - draft.currentCount}${draft.unitLabel.trim() ? ` ${draft.unitLabel.trim()}` : ''}`}
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Milestones (monetary goals only) */}
+          {hasMonetaryTarget && (
+            <section className="space-y-4" aria-label="Marcos">
+              <SectionLabel>Marcos intermediários</SectionLabel>
+              <ol className="divide-y divide-border rounded-[8px] border border-border">
+                {metrics.milestones.map((milestone) => (
+                  <li
+                    key={milestone.percent}
+                    className="grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3"
+                  >
+                    <span
+                      className={`font-mono text-lg tabular-nums ${
+                        milestone.reached ? 'text-milestone' : 'text-text-hero'
+                      }`}
+                    >
+                      {milestone.percent}%
+                    </span>
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="h-[3px] w-full bg-bg-subtle">
+                        <div
+                          className={`h-full ${milestone.reached ? 'bg-milestone' : 'bg-accent/70'}`}
+                          style={{ width: `${milestone.bandProgress * 100}%` }}
+                        />
+                      </div>
+                      <Money cents={milestone.thresholdCents} className="text-xs text-text-muted" />
+                    </div>
+                    <span
+                      className={`text-right font-mono text-[10px] uppercase tracking-[0.1em] ${
+                        milestone.reached ? 'text-milestone' : 'text-text-muted'
+                      }`}
+                    >
+                      {milestone.reached ? (
+                        'Alcançado'
+                      ) : (
+                        <>
+                          Faltam
+                          <br />
+                          <Money cents={milestone.remainingCents} />
+                        </>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {/* Simulator (monetary goals only) */}
+          {hasMonetaryTarget && (
+            <section className="space-y-4" aria-label="Simulador">
+              <SectionLabel>Simulador rápido</SectionLabel>
+              <div className="space-y-4 rounded-[8px] border border-border bg-bg px-4 py-4">
+                <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <Field label="Aporte mensal simulado" htmlFor={ids.sim}>
+                    <MoneyInput
+                      id={ids.sim}
+                      value={simValue}
+                      onChange={(cents) => {
+                        setSimTouched(true);
+                        setSimMonthly(cents);
+                      }}
+                    />
+                  </Field>
+                  {simTouched && (
+                    <button
+                      type="button"
+                      onClick={() => setSimTouched(false)}
+                      className={buttonClass('ghost', 'sm')}
+                    >
+                      Usar ritmo necessário
+                    </button>
+                  )}
+                </div>
+                <p className="font-serif text-xl leading-snug text-text-hero">
+                  {metrics.remainingCents === 0 && draft.targetCents > 0 ? (
+                    'Meta concluída. Nenhum aporte adicional é necessário.'
+                  ) : simCompletion ? (
+                    <>
+                      Aportando{' '}
+                      <Money cents={simValue} className="text-base" />
+                      /mês, concluo em{' '}
+                      <span className="font-mono text-base tabular-nums">
+                        {formatMonthYear(simCompletion)}
+                      </span>
+                      .
+                    </>
+                  ) : (
+                    'Informe um aporte mensal para projetar a conclusão.'
+                  )}
+                </p>
+              </div>
+            </section>
+          )}
+
+          {/* History (monetary goals only) */}
+          {hasMonetaryTarget && mode === 'edit' && goal && (
+            <section className="space-y-4" aria-label="Histórico de aportes">
+              <SectionLabel
+                aside={
+                  history.length > 0 ? (
+                    <Money cents={historyTotal} className="text-xs text-text-muted" />
+                  ) : undefined
+                }
+              >
+                Histórico de aportes
+              </SectionLabel>
+              {history.length === 0 ? (
+                <p className="rounded-[8px] border border-dashed border-border px-4 py-5 text-sm text-text-muted">
+                  Nenhum aporte registrado ainda. Use + Aportar para registrar o primeiro.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border rounded-[8px] border border-border">
+                  {history.map((item) => (
+                    <li
+                      key={item.id}
+                      className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3"
+                    >
+                      <span className="font-mono text-xs text-text-muted tabular-nums">
+                        {formatFullDate(item.date)}
+                      </span>
+                      <span className="truncate text-sm text-text-hero">{item.description}</span>
+                      <Money cents={item.amountCents} sign="plus" className="text-sm text-accent" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* Delete */}
+          {mode === 'edit' && goal && (
+            <section className="space-y-3 border-t border-border pt-6" aria-label="Excluir meta">
+              <AnimatePresence initial={false} mode="wait">
+                {confirmDelete ? (
+                  <InlineConfirm
+                    key="confirm"
+                    message={
+                      hasMonetaryTarget
+                        ? 'Excluir esta meta definitivamente? Os aportes já registrados permanecem no Caixa.'
+                        : 'Excluir esta meta definitivamente?'
+                    }
+                    confirmLabel="Excluir meta"
+                    onConfirm={handleDelete}
+                    onCancel={() => setConfirmDelete(false)}
+                    busy={saving}
+                  />
+                ) : (
+                  <button
+                    key="trigger"
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-2 text-xs text-text-muted transition-colors hover:text-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Excluir meta
+                  </button>
+                )}
+              </AnimatePresence>
+            </section>
+          )}
+        </div>
       )}
     </DrawerShell>
   );
