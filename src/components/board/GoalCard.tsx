@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { useImageUrl } from '../../hooks/useImageUrl';
 import type { GoalMetrics, VisionGoal } from '../../types';
@@ -17,6 +17,8 @@ import {
 } from '../../utils';
 import { useData } from '../DataContext';
 import { GoalCover, Money, PaceBadge, ProgressBar } from '../ui';
+
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface GoalCardProps {
   goal: VisionGoal;
@@ -68,13 +70,7 @@ export function GoalCard({
 
   if (immersion) {
     return (
-      <motion.article
-        layout="position"
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-        className="group overflow-hidden rounded-[8px] border border-border/80 bg-surface/90 backdrop-blur-[2px] transition-colors hover:border-text-muted/45"
-      >
+      <article className="group h-full overflow-hidden rounded-[8px] border border-border/80 bg-surface/90 backdrop-blur-[2px] transition-colors hover:border-text-muted/45">
         <button
           type="button"
           onClick={onOpen}
@@ -86,6 +82,7 @@ export function GoalCard({
               url={coverUrl}
               category={goal.category}
               generating={isGeneratingCover}
+              zoomOnHover
             />
           </div>
           <div className="flex flex-1 flex-col gap-1.5 px-5 py-4">
@@ -99,18 +96,12 @@ export function GoalCard({
             )}
           </div>
         </button>
-      </motion.article>
+      </article>
     );
   }
 
   return (
-    <motion.article
-      layout="position"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className="group flex flex-col overflow-hidden rounded-[8px] border border-border bg-surface/90 backdrop-blur-[2px] transition-colors hover:border-text-muted/40"
-    >
+    <article className="group flex h-full flex-col overflow-hidden rounded-[8px] border border-border bg-surface/90 backdrop-blur-[2px] transition-colors hover:border-text-muted/40">
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <span className="truncate font-mono text-[11px] uppercase tracking-[0.12em] text-text-muted tabular-nums">
           {formatGoalIndex(position, goal)}
@@ -125,7 +116,12 @@ export function GoalCard({
         className="block w-full cursor-pointer text-left"
       >
         <div className="border-y border-border">
-          <GoalCover url={coverUrl} category={goal.category} generating={isGeneratingCover} />
+          <GoalCover
+            url={coverUrl}
+            category={goal.category}
+            generating={isGeneratingCover}
+            zoomOnHover
+          />
         </div>
         <div className="px-4 pt-4">
           <h3 className="line-clamp-2 font-serif text-[1.7rem] leading-[1.08] tracking-tight text-text-hero">
@@ -152,7 +148,18 @@ export function GoalCard({
                 </span>
               </div>
               <div className="mt-1 truncate font-mono text-sm tabular-nums">
-                <span className="text-text-hero">{goal.currentCount}</span>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={goal.currentCount}
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 4 }}
+                    transition={{ duration: 0.18, ease: EASE }}
+                    className="inline-block text-text-hero"
+                  >
+                    {goal.currentCount}
+                  </motion.span>
+                </AnimatePresence>
                 <span className="text-text-muted"> / {goal.targetCount}</span>
                 {goal.unitLabel && (
                   <span className="text-text-muted"> {goal.unitLabel}</span>
@@ -160,15 +167,17 @@ export function GoalCard({
               </div>
             </div>
             {!completed && (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={{ duration: 0.12, ease: EASE }}
                 onClick={() => void runQuickAction(onIncrementCount)}
                 disabled={actionBusy}
                 aria-label={`Incrementar progresso de ${goal.title}`}
                 className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 font-mono text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent disabled:opacity-50 tabular-nums"
               >
                 +1
-              </button>
+              </motion.button>
             )}
           </div>
         ) : goalType === 'marco' ? (
@@ -227,13 +236,15 @@ export function GoalCard({
               </div>
             </div>
             {!completed && (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={{ duration: 0.12, ease: EASE }}
                 onClick={onAporte}
                 className="h-8 shrink-0 rounded-[6px] border border-border bg-surface-elevated px-3 text-xs font-medium text-text-hero transition-colors hover:border-accent hover:text-accent"
               >
                 + Aportar
-              </button>
+              </motion.button>
             )}
           </div>
         )}
@@ -248,8 +259,10 @@ export function GoalCard({
             <span>+ Ver referência</span>
           </button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.96 }}
+            transition={{ duration: 0.12, ease: EASE }}
             onClick={() => void runQuickAction(onToggleCompleted)}
             disabled={actionBusy || completionLocked}
             aria-pressed={completed}
@@ -266,11 +279,22 @@ export function GoalCard({
                 : 'border-border bg-surface-elevated text-text-muted hover:border-accent hover:text-accent'
             }`}
           >
-            <Check aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
-            <span>{completed ? 'Concluída' : 'Concluir'}</span>
-          </button>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={completed ? 'done' : 'open'}
+                initial={{ opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.85 }}
+                transition={{ duration: 0.16, ease: EASE }}
+                className="inline-flex items-center gap-1"
+              >
+                <Check aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
+                <span>{completed ? 'Concluída' : 'Concluir'}</span>
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
         </div>
       </div>
-    </motion.article>
+    </article>
   );
 }

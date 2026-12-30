@@ -148,6 +148,42 @@
   ::view-transition-new(root) {
     animation-duration: 1ms;
   }
+
+  .editorial-shimmer::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* Discreet GPU-composited editorial shimmer for AI reference loading skeletons */
+@keyframes editorial-shimmer-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.editorial-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-subtle);
+}
+
+.editorial-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--surface) 50%,
+    transparent 100%
+  );
+  opacity: 0.72;
+  animation: editorial-shimmer-slide 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 /* Safe area utility helpers for iOS / iPadOS standalone PWA */

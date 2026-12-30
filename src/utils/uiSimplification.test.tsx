@@ -188,4 +188,42 @@ describe('Vision — Simplified UI & Design System Contracts', () => {
     const boardSource = readFileSync(join(ROOT_DIR, 'src/pages/BoardPage.tsx'), 'utf8');
     expect(boardSource).not.toContain('Em foco agora');
   });
+
+  it('enforces editorial motion contracts: reducedMotion, layoutIds, GPU transforms, and CSS shimmer tokens', () => {
+    const appSource = readFileSync(join(ROOT_DIR, 'src/App.tsx'), 'utf8');
+    expect(appSource).toContain('<MotionConfig reducedMotion="user">');
+
+    const boardSource = readFileSync(join(ROOT_DIR, 'src/pages/BoardPage.tsx'), 'utf8');
+    expect(boardSource).toContain('layoutId="board-filter-pill"');
+    expect(boardSource).toContain('staggerChildren: 0.045');
+    expect(boardSource).toContain('mode="popLayout"');
+
+    const cardSource = readFileSync(join(ROOT_DIR, 'src/components/board/GoalCard.tsx'), 'utf8');
+    expect(cardSource).toContain('whileTap={{ scale: 0.96 }}');
+    expect(cardSource).toContain('key={goal.currentCount}');
+    expect(cardSource).toContain('zoomOnHover');
+
+    const coverSource = readFileSync(join(ROOT_DIR, 'src/components/ui/GoalCover.tsx'), 'utf8');
+    expect(coverSource).toContain('group-hover:scale-[1.025]');
+
+    const drawerSource = readFileSync(join(ROOT_DIR, 'src/components/board/GoalDrawer.tsx'), 'utf8');
+    expect(drawerSource).toContain('layoutId="goal-type-active"');
+    expect(drawerSource).toContain('editorial-shimmer');
+    expect(drawerSource).toContain('key="guide-loading"');
+    expect(drawerSource).toContain('key="guide-content"');
+    expect(drawerSource).toContain('key="guide-empty"');
+
+    const progressSource = readFileSync(join(ROOT_DIR, 'src/components/ui/ProgressBar.tsx'), 'utf8');
+    expect(progressSource).toContain('scaleX: clamped / 100');
+    expect(progressSource).toContain('origin-left');
+
+    const ritmoSource = readFileSync(join(ROOT_DIR, 'src/pages/RitmoPage.tsx'), 'utf8');
+    expect(ritmoSource).toContain('initial={{ scaleY: 0 }}');
+    expect(ritmoSource).toContain('delay: index * 0.03');
+
+    const cssSource = readFileSync(join(ROOT_DIR, 'src/index.css'), 'utf8');
+    expect(cssSource).toContain('.editorial-shimmer');
+    expect(cssSource).toContain('var(--bg-subtle)');
+    expect(cssSource).toContain('var(--surface)');
+  });
 });

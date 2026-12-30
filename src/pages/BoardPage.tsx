@@ -40,6 +40,29 @@ type BoardFilter = 'todos' | 'financeiro' | 'vida' | 'wishlist';
 const IMMERSION_STORAGE_KEY = 'vision:immersion';
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
+const BOARD_GRID_VARIANTS = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.045,
+    },
+  },
+};
+
+const BOARD_CARD_VARIANTS = {
+  hidden: { opacity: 0, y: 8 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.28, ease: EASE },
+  },
+  exit: {
+    opacity: 0,
+    scale: 0.98,
+    transition: { duration: 0.18, ease: EASE },
+  },
+};
+
 const BOARD_FILTERS: readonly { value: BoardFilter; label: string }[] = [
   { value: 'todos', label: 'Todos' },
   { value: 'financeiro', label: 'Financeiro' },
@@ -389,15 +412,25 @@ export function BoardPage() {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setFilter(item.value)}
-                        className={`inline-flex h-8 items-center gap-2 rounded-[6px] border px-3 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
+                        className={`relative inline-flex h-8 items-center gap-2 rounded-[6px] border px-3 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
                           active
-                            ? 'border-accent/50 bg-surface-elevated text-text-hero'
+                            ? 'border-transparent text-text-hero'
                             : 'border-border bg-surface/85 text-text-muted backdrop-blur-sm hover:border-text-muted/40 hover:text-text-hero'
                         }`}
                       >
-                        <span>{item.label}</span>
+                        {active && (
+                          <motion.span
+                            layoutId="board-filter-pill"
+                            aria-hidden="true"
+                            transition={{ duration: 0.24, ease: EASE }}
+                            className="absolute inset-0 rounded-[6px] border border-accent/50 bg-surface-elevated"
+                          />
+                        )}
+                        <span className="relative z-10">{item.label}</span>
                         <span
-                          className={`tabular-nums ${active ? 'text-accent' : 'text-text-muted/80'}`}
+                          className={`relative z-10 tabular-nums ${
+                            active ? 'text-accent' : 'text-text-muted/80'
+                          }`}
                         >
                           {String(count).padStart(2, '0')}
                         </span>
@@ -435,30 +468,45 @@ export function BoardPage() {
               </div>
             </div>
           ) : (
-            <div
+            <motion.div
+              variants={BOARD_GRID_VARIANTS}
+              initial="hidden"
+              animate="visible"
               className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 ${
                 immersionMode ? 'gap-7' : 'gap-6'
               }`}
             >
-              {visibleGoals.map((goal) => {
-                const metrics = metricsById.get(goal.id);
-                if (!metrics) return null;
-                const position = activeGoals.findIndex((g) => g.id === goal.id) + 1;
-                return (
-                  <GoalCard
-                    key={goal.id}
-                    goal={goal}
-                    position={position}
-                    metrics={metrics}
-                    immersion={immersionMode}
-                    onOpen={() => setDrawer({ mode: 'edit', goalId: goal.id })}
-                    onAporte={() => setAporteGoalId(goal.id)}
-                    onIncrementCount={() => handleIncrementCount(goal)}
-                    onToggleCompleted={() => handleToggleCompleted(goal)}
-                  />
-                );
-              })}
-            </div>
+              <AnimatePresence mode="popLayout" initial={false}>
+                {visibleGoals.map((goal) => {
+                  const metrics = metricsById.get(goal.id);
+                  if (!metrics) return null;
+                  const position = activeGoals.findIndex((g) => g.id === goal.id) + 1;
+                  return (
+                    <motion.div
+                      key={goal.id}
+                      layout="position"
+                      variants={BOARD_CARD_VARIANTS}
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
+                      transition={{ duration: 0.28, ease: EASE }}
+                      className="flex flex-col"
+                    >
+                      <GoalCard
+                        goal={goal}
+                        position={position}
+                        metrics={metrics}
+                        immersion={immersionMode}
+                        onOpen={() => setDrawer({ mode: 'edit', goalId: goal.id })}
+                        onAporte={() => setAporteGoalId(goal.id)}
+                        onIncrementCount={() => handleIncrementCount(goal)}
+                        onToggleCompleted={() => handleToggleCompleted(goal)}
+                      />
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </motion.div>
           )}
         </>
       )}

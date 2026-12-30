@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
   ImagePlus,
@@ -64,6 +64,8 @@ import {
   inputClass,
   monoLabel,
 } from '../ui';
+
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface GoalDraft {
   title: string;
@@ -736,8 +738,7 @@ export function GoalDrawer({
               <div
                 role="radiogroup"
                 aria-label="Como acompanhar"
-                className="grid grid-cols-3 overflow-hidden rounded-[6px] border border-border bg-border"
-                style={{ gap: '1px' }}
+                className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-[6px] border border-border bg-surface"
               >
                 {GOAL_TYPE_OPTIONS.map((option) => {
                   const active = draft.goalType === option.value;
@@ -748,19 +749,27 @@ export function GoalDrawer({
                       role="radio"
                       aria-checked={active}
                       onClick={() => update('goalType', option.value)}
-                      className={`flex h-10 items-center justify-center gap-1.5 px-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
+                      className={`relative flex h-10 items-center justify-center gap-1.5 bg-transparent px-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
                         active
-                          ? 'bg-surface-elevated font-medium text-text-hero'
-                          : 'bg-surface text-text-muted hover:text-text-hero'
+                          ? 'font-medium text-text-hero'
+                          : 'text-text-muted hover:text-text-hero'
                       }`}
                     >
+                      {active && (
+                        <motion.span
+                          layoutId="goal-type-active"
+                          aria-hidden="true"
+                          transition={{ duration: 0.24, ease: EASE }}
+                          className="absolute inset-0 bg-surface-elevated"
+                        />
+                      )}
                       <span
                         aria-hidden="true"
-                        className={`h-1.5 w-1.5 shrink-0 ${
+                        className={`relative z-10 h-1.5 w-1.5 shrink-0 transition-colors ${
                           active ? 'bg-accent' : 'border border-text-muted/50'
                         }`}
                       />
-                      <span className="truncate">{option.createLabel}</span>
+                      <span className="relative z-10 truncate">{option.createLabel}</span>
                     </button>
                   );
                 })}
@@ -769,72 +778,92 @@ export function GoalDrawer({
           </section>
 
           {/* 3. Contextual field according to selected format */}
-          {(isFinancialType || isCounterType) && (
-            <section className="space-y-4 border-t border-border pt-5" aria-label="Detalhe do acompanhamento">
-              {isFinancialType && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field
-                    label="Valor alvo (opcional)"
-                    htmlFor={ids.target}
-                    hint="Deixe zero se ainda não quiser definir valor."
-                  >
-                    <MoneyInput
-                      id={ids.target}
-                      value={draft.targetCents}
-                      onChange={(cents) => update('targetCents', cents)}
-                    />
-                  </Field>
-                  {draft.targetCents > 0 && (
+          <AnimatePresence mode="wait" initial={false}>
+            {(isFinancialType || isCounterType) && (
+              <motion.section
+                key={draft.goalType}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: EASE }}
+                className="space-y-4 border-t border-border pt-5"
+                aria-label="Detalhe do acompanhamento"
+              >
+                {isFinancialType && (
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <Field
-                      label="Já guardado (opcional)"
-                      htmlFor={ids.current}
-                      hint="Saldo inicial reservado para esta meta."
+                      label="Valor alvo (opcional)"
+                      htmlFor={ids.target}
+                      hint="Deixe zero se ainda não quiser definir valor."
                     >
                       <MoneyInput
-                        id={ids.current}
-                        value={draft.currentCents}
-                        onChange={(cents) => update('currentCents', cents)}
+                        id={ids.target}
+                        value={draft.targetCents}
+                        onChange={(cents) => update('targetCents', cents)}
                       />
                     </Field>
-                  )}
-                </div>
-              )}
+                    <AnimatePresence initial={false}>
+                      {draft.targetCents > 0 && (
+                        <motion.div
+                          key="initial-saved-field"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.2, ease: EASE }}
+                        >
+                          <Field
+                            label="Já guardado (opcional)"
+                            htmlFor={ids.current}
+                            hint="Saldo inicial reservado para esta meta."
+                          >
+                            <MoneyInput
+                              id={ids.current}
+                              value={draft.currentCents}
+                              onChange={(cents) => update('currentCents', cents)}
+                            />
+                          </Field>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
 
-              {isCounterType && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field
-                    label="Meta numérica"
-                    htmlFor={ids.targetCount}
-                    error={showErrors ? targetCountError : null}
-                  >
-                    <input
-                      id={ids.targetCount}
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={draft.targetCount}
-                      onChange={(event) => {
-                        const next = Number.parseInt(event.target.value, 10);
-                        update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
-                      }}
-                      className={`${inputClass} font-mono tabular-nums`}
-                    />
-                  </Field>
-                  <Field label="Unidade" htmlFor={ids.unitLabel}>
-                    <input
-                      id={ids.unitLabel}
-                      type="text"
-                      maxLength={24}
-                      value={draft.unitLabel}
-                      onChange={(event) => update('unitLabel', event.target.value)}
-                      placeholder="Ex.: corridas, livros, treinos"
-                      className={inputClass}
-                    />
-                  </Field>
-                </div>
-              )}
-            </section>
-          )}
+                {isCounterType && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Meta numérica"
+                      htmlFor={ids.targetCount}
+                      error={showErrors ? targetCountError : null}
+                    >
+                      <input
+                        id={ids.targetCount}
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={draft.targetCount}
+                        onChange={(event) => {
+                          const next = Number.parseInt(event.target.value, 10);
+                          update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
+                        }}
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </Field>
+                    <Field label="Unidade" htmlFor={ids.unitLabel}>
+                      <input
+                        id={ids.unitLabel}
+                        type="text"
+                        maxLength={24}
+                        value={draft.unitLabel}
+                        onChange={(event) => update('unitLabel', event.target.value)}
+                        placeholder="Ex.: corridas, livros, treinos"
+                        className={inputClass}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </motion.section>
+            )}
+          </AnimatePresence>
         </div>
       ) : (
         <div className="space-y-10 px-5 py-6 sm:px-7">
@@ -919,38 +948,59 @@ export function GoalDrawer({
                 Referência personalizada
               </SectionLabel>
 
-              {isGeneratingGuide ? (
-                <div className="space-y-3 rounded-[8px] border border-border bg-bg px-4 py-5">
-                  <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-text-muted">
-                    <Sparkles className="h-3.5 w-3.5 animate-pulse text-accent" strokeWidth={1.75} />
-                    <span>Montando referência personalizada...</span>
-                  </div>
-                  <div className="space-y-2">
-                    <div className="h-3.5 w-4/5 animate-pulse rounded-[4px] bg-bg-subtle" />
-                    <div className="h-3 w-full animate-pulse rounded-[4px] bg-bg-subtle" />
-                    <div className="h-3 w-2/3 animate-pulse rounded-[4px] bg-bg-subtle" />
-                  </div>
-                </div>
-              ) : sanitizedReferenceHtml ? (
-                <div
-                  className="goal-reference-html rounded-[8px] border border-border bg-bg px-4 py-4"
-                  dangerouslySetInnerHTML={{ __html: sanitizedReferenceHtml }}
-                />
-              ) : (
-                <div className="flex flex-col gap-3 rounded-[8px] border border-dashed border-border bg-bg px-4 py-5 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm text-text-muted">
-                    Nenhuma referência personalizada gerada para esta meta ainda.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleRegenerateGuide()}
-                    className={`${buttonClass('secondary', 'sm')} shrink-0 self-start sm:self-auto`}
+              <AnimatePresence mode="wait" initial={false}>
+                {isGeneratingGuide ? (
+                  <motion.div
+                    key="guide-loading"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.2, ease: EASE }}
+                    className="space-y-3 rounded-[8px] border border-border bg-bg px-4 py-5"
                   >
-                    <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Gerar agora
-                  </button>
-                </div>
-              )}
+                    <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-text-muted">
+                      <Sparkles className="h-3.5 w-3.5 animate-pulse text-accent" strokeWidth={1.75} />
+                      <span>Montando referência personalizada...</span>
+                    </div>
+                    <div className="space-y-2" aria-hidden="true">
+                      <div className="editorial-shimmer h-3.5 w-4/5 rounded-[4px]" />
+                      <div className="editorial-shimmer h-3 w-full rounded-[4px]" />
+                      <div className="editorial-shimmer h-3 w-2/3 rounded-[4px]" />
+                    </div>
+                  </motion.div>
+                ) : sanitizedReferenceHtml ? (
+                  <motion.div
+                    key="guide-content"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.32, ease: EASE }}
+                    className="goal-reference-html rounded-[8px] border border-border bg-bg px-4 py-4"
+                    dangerouslySetInnerHTML={{ __html: sanitizedReferenceHtml }}
+                  />
+                ) : (
+                  <motion.div
+                    key="guide-empty"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.2, ease: EASE }}
+                    className="flex flex-col gap-3 rounded-[8px] border border-dashed border-border bg-bg px-4 py-5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p className="text-sm text-text-muted">
+                      Nenhuma referência personalizada gerada para esta meta ainda.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleRegenerateGuide()}
+                      className={`${buttonClass('secondary', 'sm')} shrink-0 self-start sm:self-auto`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Gerar agora
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
           )}
 
@@ -1011,8 +1061,7 @@ export function GoalDrawer({
               <div
                 role="radiogroup"
                 aria-label="Como acompanhar"
-                className="grid grid-cols-3 overflow-hidden rounded-[6px] border border-border bg-border"
-                style={{ gap: '1px' }}
+                className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-[6px] border border-border bg-surface"
               >
                 {GOAL_TYPE_OPTIONS.map((option) => {
                   const active = draft.goalType === option.value;
@@ -1023,181 +1072,213 @@ export function GoalDrawer({
                       role="radio"
                       aria-checked={active}
                       onClick={() => update('goalType', option.value)}
-                      className={`flex h-9 items-center justify-center gap-1.5 px-2 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
+                      className={`relative flex h-9 items-center justify-center gap-1.5 bg-transparent px-2 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
                         active
-                          ? 'bg-surface-elevated font-medium text-text-hero'
-                          : 'bg-surface text-text-muted hover:text-text-hero'
+                          ? 'font-medium text-text-hero'
+                          : 'text-text-muted hover:text-text-hero'
                       }`}
                     >
+                      {active && (
+                        <motion.span
+                          layoutId="goal-type-active"
+                          aria-hidden="true"
+                          transition={{ duration: 0.24, ease: EASE }}
+                          className="absolute inset-0 bg-surface-elevated"
+                        />
+                      )}
                       <span
                         aria-hidden="true"
-                        className={`h-1.5 w-1.5 shrink-0 ${
+                        className={`relative z-10 h-1.5 w-1.5 shrink-0 transition-colors ${
                           active ? 'bg-accent' : 'border border-text-muted/50'
                         }`}
                       />
-                      <span className="truncate">{option.label}</span>
+                      <span className="relative z-10 truncate">{option.label}</span>
                     </button>
                   );
                 })}
               </div>
             </Field>
 
-            {isFinancialType && (
-              <>
-                <Field
-                  label="Valor alvo (opcional)"
-                  htmlFor={ids.target}
-                  hint="Deixe zero se não quiser definir valor."
+            <AnimatePresence mode="wait" initial={false}>
+              {isFinancialType && (
+                <motion.div
+                  key="edit-financial-fields"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="space-y-5"
                 >
-                  <MoneyInput
-                    id={ids.target}
-                    value={draft.targetCents}
-                    onChange={(cents) => update('targetCents', cents)}
-                  />
-                </Field>
+                  <Field
+                    label="Valor alvo (opcional)"
+                    htmlFor={ids.target}
+                    hint="Deixe zero se não quiser definir valor."
+                  >
+                    <MoneyInput
+                      id={ids.target}
+                      value={draft.targetCents}
+                      onChange={(cents) => update('targetCents', cents)}
+                    />
+                  </Field>
 
-                {hasMonetaryTarget ? (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Reservado" hint="Muda apenas por meio de aportes.">
-                      <div className="flex h-10 items-center rounded-[6px] border border-dashed border-border px-3 text-sm">
-                        <Money cents={currentCents} className="text-text-hero" />
+                  {hasMonetaryTarget ? (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Reservado" hint="Muda apenas por meio de aportes.">
+                        <div className="flex h-10 items-center rounded-[6px] border border-dashed border-border px-3 text-sm">
+                          <Money cents={currentCents} className="text-text-hero" />
+                        </div>
+                      </Field>
+                      <Field
+                        label="Aporte planejado (opcional)"
+                        htmlFor={ids.planned}
+                        hint="Usado para projetar o ritmo sem histórico."
+                      >
+                        <MoneyInput
+                          id={ids.planned}
+                          value={draft.plannedMonthlyCents}
+                          onChange={(cents) => update('plannedMonthlyCents', cents)}
+                        />
+                      </Field>
+                    </div>
+                  ) : isZeroTargetFinancialDraft ? (
+                    <div className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-bg px-4 py-3">
+                      <div>
+                        <div className={monoLabel}>Status da meta</div>
+                        <p className="mt-0.5 text-xs text-text-muted">
+                          {draft.completedAt ? 'Meta concluída.' : 'Sem valor definido.'}
+                        </p>
                       </div>
-                    </Field>
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(draft.completedAt)}
+                        onClick={() =>
+                          update('completedAt', draft.completedAt ? null : new Date().toISOString())
+                        }
+                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors ${
+                          draft.completedAt
+                            ? 'border-milestone/50 bg-milestone/10 text-milestone'
+                            : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
+                        }`}
+                      >
+                        {draft.completedAt && <Check className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                        {draft.completedAt
+                          ? draft.category === 'wishlist'
+                            ? 'Adquirida'
+                            : 'Concluída'
+                          : draft.category === 'wishlist'
+                            ? 'Marcar adquirida'
+                            : 'Marcar concluída'}
+                      </button>
+                    </div>
+                  ) : null}
+                </motion.div>
+              )}
+
+              {isCounterType && (
+                <motion.div
+                  key="edit-counter-fields"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                  className="space-y-5"
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <Field
-                      label="Aporte planejado (opcional)"
-                      htmlFor={ids.planned}
-                      hint="Usado para projetar o ritmo sem histórico."
+                      label="Meta numérica"
+                      htmlFor={ids.targetCount}
+                      error={showErrors ? targetCountError : null}
                     >
-                      <MoneyInput
-                        id={ids.planned}
-                        value={draft.plannedMonthlyCents}
-                        onChange={(cents) => update('plannedMonthlyCents', cents)}
+                      <input
+                        id={ids.targetCount}
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={draft.targetCount}
+                        onChange={(event) => {
+                          const next = Number.parseInt(event.target.value, 10);
+                          update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
+                        }}
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
+                    </Field>
+                    <Field label="Unidade" htmlFor={ids.unitLabel}>
+                      <input
+                        id={ids.unitLabel}
+                        type="text"
+                        maxLength={24}
+                        value={draft.unitLabel}
+                        onChange={(event) => update('unitLabel', event.target.value)}
+                        placeholder="Ex.: corridas, livros, treinos"
+                        className={inputClass}
                       />
                     </Field>
                   </div>
-                ) : isZeroTargetFinancialDraft ? (
-                  <div className="flex items-center justify-between gap-3 rounded-[6px] border border-border bg-bg px-4 py-3">
-                    <div>
-                      <div className={monoLabel}>Status da meta</div>
-                      <p className="mt-0.5 text-xs text-text-muted">
-                        {draft.completedAt ? 'Meta concluída.' : 'Sem valor definido.'}
-                      </p>
+
+                  <Field label="Progresso atual" htmlFor={ids.currentCount}>
+                    <div className="flex max-w-xs items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => update('currentCount', Math.max(0, draft.currentCount - 1))}
+                        disabled={draft.currentCount <= 0}
+                        aria-label="Diminuir contador"
+                        className={`${iconButton} h-10 w-10 shrink-0 disabled:opacity-40`}
+                      >
+                        <Minus className="h-4 w-4" strokeWidth={1.75} />
+                      </button>
+                      <input
+                        id={ids.currentCount}
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={draft.currentCount}
+                        onChange={(event) => {
+                          const next = Number.parseInt(event.target.value, 10);
+                          update('currentCount', Number.isFinite(next) ? Math.max(0, next) : 0);
+                        }}
+                        className={`${inputClass} text-center font-mono tabular-nums`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => update('currentCount', draft.currentCount + 1)}
+                        aria-label="Incrementar contador"
+                        className={`${iconButton} h-10 w-10 shrink-0`}
+                      >
+                        <Plus className="h-4 w-4" strokeWidth={1.75} />
+                      </button>
                     </div>
+                  </Field>
+                </motion.div>
+              )}
+
+              {isMilestoneType && (
+                <motion.div
+                  key="edit-milestone-fields"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                >
+                  <Field label="Status">
                     <button
                       type="button"
                       aria-pressed={Boolean(draft.completedAt)}
                       onClick={() =>
                         update('completedAt', draft.completedAt ? null : new Date().toISOString())
                       }
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium transition-colors ${
+                      className={`flex h-10 w-full items-center justify-center gap-2 rounded-[6px] border px-3 text-sm font-medium transition-colors ${
                         draft.completedAt
                           ? 'border-milestone/50 bg-milestone/10 text-milestone'
                           : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
                       }`}
                     >
-                      {draft.completedAt && <Check className="h-3.5 w-3.5" strokeWidth={1.75} />}
-                      {draft.completedAt
-                        ? draft.category === 'wishlist'
-                          ? 'Adquirida'
-                          : 'Concluída'
-                        : draft.category === 'wishlist'
-                          ? 'Marcar adquirida'
-                          : 'Marcar concluída'}
+                      {draft.completedAt && <Check className="h-4 w-4" strokeWidth={1.75} />}
+                      {draft.completedAt ? 'Concluída' : 'Marcar como concluída'}
                     </button>
-                  </div>
-                ) : null}
-              </>
-            )}
-
-            {isCounterType && (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field
-                    label="Meta numérica"
-                    htmlFor={ids.targetCount}
-                    error={showErrors ? targetCountError : null}
-                  >
-                    <input
-                      id={ids.targetCount}
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={draft.targetCount}
-                      onChange={(event) => {
-                        const next = Number.parseInt(event.target.value, 10);
-                        update('targetCount', Number.isFinite(next) ? Math.max(1, next) : 1);
-                      }}
-                      className={`${inputClass} font-mono tabular-nums`}
-                    />
                   </Field>
-                  <Field label="Unidade" htmlFor={ids.unitLabel}>
-                    <input
-                      id={ids.unitLabel}
-                      type="text"
-                      maxLength={24}
-                      value={draft.unitLabel}
-                      onChange={(event) => update('unitLabel', event.target.value)}
-                      placeholder="Ex.: corridas, livros, treinos"
-                      className={inputClass}
-                    />
-                  </Field>
-                </div>
-
-                <Field label="Progresso atual" htmlFor={ids.currentCount}>
-                  <div className="flex max-w-xs items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => update('currentCount', Math.max(0, draft.currentCount - 1))}
-                      disabled={draft.currentCount <= 0}
-                      aria-label="Diminuir contador"
-                      className={`${iconButton} h-10 w-10 shrink-0 disabled:opacity-40`}
-                    >
-                      <Minus className="h-4 w-4" strokeWidth={1.75} />
-                    </button>
-                    <input
-                      id={ids.currentCount}
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={draft.currentCount}
-                      onChange={(event) => {
-                        const next = Number.parseInt(event.target.value, 10);
-                        update('currentCount', Number.isFinite(next) ? Math.max(0, next) : 0);
-                      }}
-                      className={`${inputClass} text-center font-mono tabular-nums`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => update('currentCount', draft.currentCount + 1)}
-                      aria-label="Incrementar contador"
-                      className={`${iconButton} h-10 w-10 shrink-0`}
-                    >
-                      <Plus className="h-4 w-4" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                </Field>
-              </>
-            )}
-
-            {isMilestoneType && (
-              <Field label="Status">
-                <button
-                  type="button"
-                  aria-pressed={Boolean(draft.completedAt)}
-                  onClick={() =>
-                    update('completedAt', draft.completedAt ? null : new Date().toISOString())
-                  }
-                  className={`flex h-10 w-full items-center justify-center gap-2 rounded-[6px] border px-3 text-sm font-medium transition-colors ${
-                    draft.completedAt
-                      ? 'border-milestone/50 bg-milestone/10 text-milestone'
-                      : 'border-border bg-surface-elevated text-text-hero hover:border-accent hover:text-accent'
-                  }`}
-                >
-                  {draft.completedAt && <Check className="h-4 w-4" strokeWidth={1.75} />}
-                  {draft.completedAt ? 'Concluída' : 'Marcar como concluída'}
-                </button>
-              </Field>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
 
           {/* Progress + contribution (monetary goals only) */}

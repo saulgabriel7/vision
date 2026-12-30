@@ -66,7 +66,7 @@ function localGenerateCoverApiPlugin(mode: string): Plugin {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const pathname = (req.url ?? '').split('?')[0];
+        const pathname = (req.url ?? '').split('?')[0] ?? '';
         const modulePath = LOCAL_AI_ROUTES[pathname];
         if (!modulePath) {
           next();

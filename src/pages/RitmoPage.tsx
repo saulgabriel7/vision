@@ -4,6 +4,7 @@
  */
 
 import { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import { ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp, useData } from '../components';
 import {
@@ -23,6 +24,8 @@ import {
   formatYearMonth,
   parseYearMonth,
 } from '../utils';
+
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export function RitmoPage() {
   const { selectedCaixaMonth, openCaixaMonth, privacyMode } = useApp();
@@ -198,7 +201,7 @@ export function RitmoPage() {
               className="grid grid-cols-12 gap-px bg-border"
               onMouseLeave={() => setHoveredMonth(null)}
             >
-              {revenue.months.map((item) => {
+              {revenue.months.map((item, index) => {
                 const isTop1 = item.rank === 1;
                 const isTop2Or3 = item.rank === 2 || item.rank === 3;
                 const isTop3 = isTop1 || isTop2Or3;
@@ -258,9 +261,17 @@ export function RitmoPage() {
                         className="pointer-events-none absolute inset-x-0 bottom-3/4 border-t border-dashed border-border/55"
                       />
 
-                      <div
+                      <motion.div
+                        key={`${selectedYear}-${item.month}`}
                         aria-hidden="true"
-                        className={`relative z-10 w-full max-w-[30px] rounded-t-[2px] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${barColor}`}
+                        initial={{ scaleY: 0 }}
+                        animate={{ scaleY: 1 }}
+                        transition={{
+                          duration: 0.45,
+                          delay: index * 0.03,
+                          ease: EASE,
+                        }}
+                        className={`relative z-10 w-full max-w-[30px] origin-bottom rounded-t-[2px] transition-colors ${barColor}`}
                         style={{
                           height: item.incomeCents > 0 ? `${ratioPercent}%` : '2px',
                         }}
@@ -409,16 +420,23 @@ export function RitmoPage() {
                               {item.entryCount === 1 ? 'entrada' : 'entradas'}
                             </span>
                           </div>
-                          <div aria-hidden="true" className="h-[3px] w-full bg-bg-subtle">
-                            <div
-                              className={`h-full ${
+                          <div aria-hidden="true" className="h-[3px] w-full overflow-hidden bg-bg-subtle">
+                            <motion.div
+                              key={`${selectedYear}-rank-${item.month}`}
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: relativeBarWidth / 100 }}
+                              transition={{
+                                duration: 0.45,
+                                delay: index * 0.03,
+                                ease: EASE,
+                              }}
+                              className={`h-full w-full origin-left ${
                                 isFirst
                                   ? 'bg-milestone'
                                   : isTopThree
                                     ? 'bg-accent'
                                     : 'bg-text-muted/40'
                               }`}
-                              style={{ width: `${relativeBarWidth}%` }}
                             />
                           </div>
                         </div>
