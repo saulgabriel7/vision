@@ -4,6 +4,7 @@
  */
 
 import type { MonthlyCashflow2027 } from '../../types';
+import { parseYearMonth } from '../../utils';
 import { Money, buttonClass, monoLabel } from '../ui';
 
 interface CashSummaryProps {
@@ -14,6 +15,7 @@ interface CashSummaryProps {
 }
 
 export function CashSummary({ month, canDistribute, distributeHint, onDistribute }: CashSummaryProps) {
+  const { year } = parseYearMonth(month.month);
   const figures = [
     { label: 'Entradas', cents: month.incomeCents, sign: 'plus' as const },
     { label: 'Saídas fixas', cents: month.fixedExpenseCents, sign: 'minus' as const },
@@ -24,7 +26,7 @@ export function CashSummary({ month, canDistribute, distributeHint, onDistribute
 
   return (
     <section
-      aria-label={`Resumo de ${month.fullLabel} de 2027`}
+      aria-label={`Resumo de ${month.fullLabel} de ${year}`}
       className="overflow-hidden rounded-[8px] border border-border bg-surface"
     >
       <div className="grid grid-cols-2 gap-px bg-border md:grid-cols-4">

@@ -90,10 +90,16 @@ function createMockSupabase() {
       id: goalId,
       user_id: userId,
       title: 'Reserva de Emergência',
+      goal_type: 'financeiro',
       category: 'reserva',
       priority: 'alta',
       target_amount_cents: 1_000_000,
       current_amount_cents: 250_000,
+      target_count: 1,
+      current_count: 0,
+      unit_label: null,
+      completed_at: null,
+      checklist_items: [],
       target_date: '2027-12',
       cover_image_path: null,
       motivation_note: 'Seis meses de custo fixo',
@@ -106,10 +112,16 @@ function createMockSupabase() {
       id: '44444444-4444-4444-8444-444444444444',
       user_id: userId,
       title: 'Meta Arquivada',
+      goal_type: 'financeiro',
       category: 'outro',
       priority: 'baixa',
       target_amount_cents: 500_000,
       current_amount_cents: 600_000,
+      target_count: 1,
+      current_count: 0,
+      unit_label: null,
+      completed_at: null,
+      checklist_items: [],
       target_date: '2027-06',
       cover_image_path: null,
       motivation_note: null,
@@ -122,10 +134,16 @@ function createMockSupabase() {
       id: '55555555-5555-4555-8555-555555555555',
       user_id: userId,
       title: 'Viagem',
+      goal_type: 'financeiro',
       category: 'viagem',
       priority: 'media',
       target_amount_cents: 500_000,
       current_amount_cents: 650_000, // Over-funded by 150_000 cents
+      target_count: 1,
+      current_count: 0,
+      unit_label: null,
+      completed_at: null,
+      checklist_items: [],
       target_date: '2027-09',
       cover_image_path: null,
       motivation_note: null,
@@ -190,6 +208,7 @@ function createMockSupabase() {
     lastTxFilters: [],
     lastGoalsEq: [],
   };
+  let insertSeq = 0;
 
   const client = {
     from(table: string) {
@@ -222,15 +241,24 @@ function createMockSupabase() {
           },
           insert(payload: Record<string, unknown>) {
             mode = 'insert';
+            insertSeq += 1;
+            const seqHex = String(insertSeq).padStart(12, '0');
             log.goalInserts.push(payload);
             insertedRow = {
-              id: '99999999-9999-4999-8999-999999999999',
+              id: `99999999-9999-4999-8999-${seqHex}`,
               user_id: String(payload.user_id ?? userId),
               title: String(payload.title),
+              goal_type: (payload.goal_type as VisionGoalRow['goal_type']) ?? 'financeiro',
               category: payload.category as VisionGoalRow['category'],
               priority: payload.priority as VisionGoalRow['priority'],
-              target_amount_cents: Number(payload.target_amount_cents),
+              target_amount_cents: Number(payload.target_amount_cents ?? 0),
               current_amount_cents: Number(payload.current_amount_cents ?? 0),
+              target_count: Number(payload.target_count ?? 1),
+              current_count: Number(payload.current_count ?? 0),
+              unit_label: (payload.unit_label as string | null) ?? null,
+              completed_at: (payload.completed_at as string | null) ?? null,
+              checklist_items:
+                (payload.checklist_items as VisionGoalRow['checklist_items']) ?? [],
               target_date: String(payload.target_date),
               cover_image_path: null,
               motivation_note: (payload.motivation_note as string | null) ?? null,
@@ -239,6 +267,7 @@ function createMockSupabase() {
               created_at: '2027-01-10T00:00:00.000Z',
               updated_at: '2027-01-10T00:00:00.000Z',
             };
+            goals.push(insertedRow);
             return builder;
           },
           update(patch: Record<string, unknown>) {
@@ -253,17 +282,15 @@ function createMockSupabase() {
             return { data: null, error: { message: 'not found' } };
           },
           async maybeSingle() {
-            if (mode === 'update') {
-              const existing = goals.find((g) => g.id === targetId);
-              if (!existing) {
-                return { data: null, error: null };
-              }
-              return {
-                data: { ...existing, ...updatePatch },
-                error: null,
-              };
+            const existing = goals.find((g) => g.id === targetId);
+            if (!existing) {
+              return { data: null, error: null };
             }
-            return { data: null, error: null };
+            if (mode === 'update') {
+              Object.assign(existing, updatePatch);
+              return { data: { ...existing }, error: null };
+            }
+            return { data: { ...existing }, error: null };
           },
           then(resolve: (value: { data: VisionGoalRow[]; error: null }) => unknown) {
             const rows = includeArchived ? goals : goals.filter((g) => !g.archived);
@@ -580,6 +607,131 @@ describe('MCP Vision tools', () => {
       expect(payload.goals_summary.total_target_cents).toBe(1_500_000);
       expect(payload.goals_summary.total_current_cents).toBe(900_000);
       expect(payload.goals_summary.overall_progress_percent).toBe(50);
+    } finally {
+      await close();
+    }
+  });
+
+  it('supports contador, marco (checklist), and wishlist without price across tools and summary', async () => {
+    const mock = createMockSupabase();
+    const { client, close } = await createConnectedClient(mock);
+    try {
+      // 1. Create contador goal (non-financial: target_amount_cents must be forced to 0)
+      const counterRes = await client.callTool({
+        name: 'create_goal',
+        arguments: {
+          title: 'Ler 4 livros',
+          goal_type: 'contador',
+          category: 'educacao',
+          priority: 'alta',
+          target_amount_brl: 999,
+          target_count: 4,
+          current_count: 1,
+          unit_label: 'livros',
+          target_date: '2027-12',
+        },
+      });
+      const counterPayload = JSON.parse(
+        (counterRes.content as Array<{ text: string }>)[0]!.text,
+      );
+      expect(counterPayload.goal.goal_type).toBe('contador');
+      expect(counterPayload.goal.target_amount_cents).toBe(0);
+      expect(counterPayload.goal.progress_percent).toBe(25);
+      expect(counterPayload.goal.is_completed).toBe(false);
+
+      // Update counter to reach target => auto-fills completed_at
+      const counterDoneRes = await client.callTool({
+        name: 'update_goal',
+        arguments: {
+          goal_id: counterPayload.goal.id,
+          current_count: 4,
+        },
+      });
+      const counterDonePayload = JSON.parse(
+        (counterDoneRes.content as Array<{ text: string }>)[0]!.text,
+      );
+      expect(counterDonePayload.goal.progress_percent).toBe(100);
+      expect(counterDonePayload.goal.is_completed).toBe(true);
+      expect(typeof counterDonePayload.goal.completed_at).toBe('string');
+
+      // 2. Create marco goal with checklist (partially done)
+      const marcoRes = await client.callTool({
+        name: 'create_goal',
+        arguments: {
+          title: 'Lançar projeto',
+          goal_type: 'marco',
+          category: 'negocios',
+          priority: 'alta',
+          target_date: '2027-10',
+          checklist_items: [
+            { id: 's1', label: 'Escopo', done: true },
+            { id: 's2', label: 'Primeira entrega', done: false },
+          ],
+        },
+      });
+      const marcoPayload = JSON.parse(
+        (marcoRes.content as Array<{ text: string }>)[0]!.text,
+      );
+      expect(marcoPayload.goal.goal_type).toBe('marco');
+      expect(marcoPayload.goal.progress_percent).toBe(50);
+      expect(marcoPayload.goal.is_completed).toBe(false);
+
+      // Check summary right now:
+      // Existing active financial goals: Reserva (250k/1000k) + Viagem (650k/500k, completed)
+      // New active non-financial goals: contador (completed) + marco (50%, incomplete)
+      const summaryMid = await client.callTool({
+        name: 'get_month_summary',
+        arguments: { month: '2027-12' },
+      });
+      const summaryMidPayload = JSON.parse(
+        (summaryMid.content as Array<{ text: string }>)[0]!.text,
+      );
+      expect(summaryMidPayload.goals_summary.active_goals_count).toBe(4);
+      expect(summaryMidPayload.goals_summary.financial_goals_count).toBe(2);
+      expect(summaryMidPayload.goals_summary.non_financial_goals_count).toBe(2);
+      // Only Viagem + completed contador => 2 (incomplete marco must NOT be counted!)
+      expect(summaryMidPayload.goals_summary.completed_goals_count).toBe(2);
+      // Financial totals must stay untouched
+      expect(summaryMidPayload.goals_summary.total_target_cents).toBe(1_500_000);
+      expect(summaryMidPayload.goals_summary.total_current_cents).toBe(900_000);
+      expect(summaryMidPayload.goals_summary.overall_progress_percent).toBe(50);
+
+      // Complete all checklist items => auto-fills completed_at
+      const marcoDoneRes = await client.callTool({
+        name: 'update_goal',
+        arguments: {
+          goal_id: marcoPayload.goal.id,
+          checklist_items: [
+            { id: 's1', label: 'Escopo', done: true },
+            { id: 's2', label: 'Primeira entrega', done: true },
+          ],
+        },
+      });
+      const marcoDonePayload = JSON.parse(
+        (marcoDoneRes.content as Array<{ text: string }>)[0]!.text,
+      );
+      expect(marcoDonePayload.goal.progress_percent).toBe(100);
+      expect(marcoDonePayload.goal.is_completed).toBe(true);
+      expect(typeof marcoDonePayload.goal.completed_at).toBe('string');
+
+      // 3. Create wishlist without price => NOT completed until completed_at is set
+      const wishRes = await client.callTool({
+        name: 'create_goal',
+        arguments: {
+          title: 'Relógio vintage',
+          category: 'wishlist',
+          priority: 'baixa',
+          target_amount_brl: 0,
+          target_date: '2027-12',
+        },
+      });
+      const wishPayload = JSON.parse(
+        (wishRes.content as Array<{ text: string }>)[0]!.text,
+      );
+      expect(wishPayload.goal.goal_type).toBe('financeiro');
+      expect(wishPayload.goal.target_amount_cents).toBe(0);
+      expect(wishPayload.goal.is_completed).toBe(false);
+      expect(wishPayload.goal.progress_percent).toBe(0);
     } finally {
       await close();
     }

@@ -33,9 +33,10 @@ import {
 interface AporteModalProps {
   goal: VisionGoal;
   onClose: () => void;
+  onGoalCompleted?: (goal: VisionGoal) => void;
 }
 
-export function AporteModal({ goal, onClose }: AporteModalProps) {
+export function AporteModal({ goal, onClose, onGoalCompleted }: AporteModalProps) {
   const { addTransactions, referenceMonth } = useData();
   const { notify } = useToast();
   const titleId = useId();
@@ -77,11 +78,15 @@ export function AporteModal({ goal, onClose }: AporteModalProps) {
           recurring: false,
         },
       ]);
+      const completedNow = goal.currentCents < goal.targetCents && after >= goal.targetCents;
       notify(
         crossed.length > 0
           ? `Aporte registrado. Marco de ${crossed[crossed.length - 1]?.percent}% alcançado.`
           : 'Aporte registrado.',
       );
+      if (completedNow) {
+        onGoalCompleted?.({ ...goal, currentCents: after });
+      }
       onClose();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Não foi possível registrar o aporte.', 'danger');

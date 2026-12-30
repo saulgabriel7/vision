@@ -52,7 +52,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useApp();
 
   return (
-    <div className="min-h-dvh bg-bg text-text-hero">
+    <div className="relative z-10 min-h-dvh bg-transparent text-text-hero">
       {/* ====================================================================
           TOP HEADER
           - Mobile & Tablet (<lg): Brand + Theme + Privacy only
@@ -69,14 +69,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-bg text-accent sm:h-9 sm:w-9">
               <BrandMark size={19} />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-serif text-[22px] leading-none tracking-tight text-text-hero sm:text-2xl">
-                Vision
-              </span>
-              <span className="hidden rounded-full border border-border/80 bg-bg px-2 py-0.5 font-mono text-[10px] leading-none tracking-[0.12em] text-text-muted tabular-nums xl:inline-flex">
-                2027
-              </span>
-            </div>
+            <span className="font-serif text-[22px] leading-none tracking-tight text-text-hero sm:text-2xl">
+              Vision
+            </span>
           </button>
 
           {/* Desktop Primary Navigation (lg+ ONLY — truly centered in 3-col grid) */}

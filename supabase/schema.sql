@@ -25,13 +25,17 @@ end;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 2. Tabela: vision_goals (metas do Vision Board 2027)
+-- 2. Tabela: vision_goals (metas do Vision Board)
 -- Todos os valores financeiros armazenados em centavos inteiros (int8).
+-- Suporta 3 modos: 'financeiro', 'contador' e 'marco' (+ wishlist opcional).
 -- ----------------------------------------------------------------------------
 create table if not exists public.vision_goals (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
   title text not null check (char_length(trim(title)) > 0),
+  goal_type text not null default 'financeiro' check (
+    goal_type in ('financeiro', 'contador', 'marco')
+  ),
   category text not null default 'outro' check (
     category in (
       'patrimonio',
@@ -41,12 +45,21 @@ create table if not exists public.vision_goals (
       'educacao',
       'mobilidade',
       'experiencia',
+      'saude',
+      'espiritualidade',
+      'negocios',
+      'wishlist',
       'outro'
     )
   ),
   priority text not null default 'media' check (priority in ('alta', 'media', 'baixa')),
-  target_amount_cents int8 not null check (target_amount_cents >= 0),
+  target_amount_cents int8 not null default 0 check (target_amount_cents >= 0),
   current_amount_cents int8 not null default 0 check (current_amount_cents >= 0),
+  target_count int4 not null default 1 check (target_count >= 1),
+  current_count int4 not null default 0 check (current_count >= 0),
+  unit_label text,
+  completed_at timestamptz,
+  checklist_items jsonb not null default '[]'::jsonb,
   target_date text not null check (target_date ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   cover_image_path text,
   motivation_note text,
@@ -187,6 +200,8 @@ declare
   v_uid uuid := auth.uid();
   v_tx public.financial_transactions;
   v_goal_id uuid := case when p_type = 'aporte_meta' then p_goal_id else null end;
+  v_goal_type text;
+  v_goal_target_cents int8;
 begin
   if v_uid is null then
     raise exception 'Usuário não autenticado.';
@@ -201,13 +216,18 @@ begin
   end if;
 
   if p_type = 'aporte_meta' and v_goal_id is not null then
-    if not exists (
-      select 1
-      from public.vision_goals
-      where id = v_goal_id
-        and user_id = v_uid
-    ) then
+    select goal_type, target_amount_cents
+      into v_goal_type, v_goal_target_cents
+    from public.vision_goals
+    where id = v_goal_id
+      and user_id = v_uid;
+
+    if not found then
       raise exception 'Meta vinculada não encontrada.';
+    end if;
+
+    if v_goal_type <> 'financeiro' or coalesce(v_goal_target_cents, 0) <= 0 then
+      raise exception 'Aportes só podem ser vinculados a metas financeiras com valor alvo.';
     end if;
   end if;
 
@@ -222,7 +242,8 @@ begin
     update public.vision_goals
       set current_amount_cents = greatest(0, current_amount_cents + p_amount_cents)
     where id = v_goal_id
-      and user_id = v_uid;
+      and user_id = v_uid
+      and goal_type = 'financeiro';
   end if;
 
   return v_tx;

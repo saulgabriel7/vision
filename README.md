@@ -17,7 +17,7 @@
 <br />
 
 <p align="center">
-  <img src="docs/screenshots/board-light.jpg" alt="Vision Board 2027 — Light Editorial" width="100%" />
+  <img src="docs/screenshots/board-light.jpg" alt="Vision Board — Light Editorial" width="100%" />
 </p>
 
 ---

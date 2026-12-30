@@ -3,16 +3,29 @@
  * Author: saulgabriel
  */
 
-import type { GoalCategory, GoalPriority, MilestonePercent, TransactionType } from './models';
+import type {
+  GoalCategory,
+  GoalChecklistItem,
+  GoalPriority,
+  GoalType,
+  MilestonePercent,
+  TransactionType,
+} from './models';
 
 export type VisionGoalRow = {
   id: string;
   user_id: string;
   title: string;
+  goal_type: GoalType;
   category: GoalCategory;
   priority: GoalPriority;
   target_amount_cents: number;
   current_amount_cents: number;
+  target_count: number;
+  current_count: number;
+  unit_label: string | null;
+  completed_at: string | null;
+  checklist_items: GoalChecklistItem[];
   target_date: string;
   cover_image_path: string | null;
   motivation_note: string | null;
@@ -26,10 +39,16 @@ export type VisionGoalInsert = {
   id?: string;
   user_id?: string;
   title: string;
+  goal_type?: GoalType;
   category?: GoalCategory;
   priority?: GoalPriority;
-  target_amount_cents: number;
+  target_amount_cents?: number;
   current_amount_cents?: number;
+  target_count?: number;
+  current_count?: number;
+  unit_label?: string | null;
+  completed_at?: string | null;
+  checklist_items?: GoalChecklistItem[];
   target_date: string;
   cover_image_path?: string | null;
   motivation_note?: string | null;
@@ -43,10 +62,16 @@ export type VisionGoalUpdate = {
   id?: string;
   user_id?: string;
   title?: string;
+  goal_type?: GoalType;
   category?: GoalCategory;
   priority?: GoalPriority;
   target_amount_cents?: number;
   current_amount_cents?: number;
+  target_count?: number;
+  current_count?: number;
+  unit_label?: string | null;
+  completed_at?: string | null;
+  checklist_items?: GoalChecklistItem[];
   target_date?: string;
   cover_image_path?: string | null;
   motivation_note?: string | null;

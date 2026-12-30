@@ -10,9 +10,13 @@ function makeGoal(id: string, updatedAt: string, overrides: Partial<VisionGoal> 
   return {
     id,
     title: `Meta ${id}`,
+    goalType: 'financeiro',
     category: 'reserva',
     targetCents: 1_000_000,
     currentCents: 100_000,
+    targetCount: 1,
+    currentCount: 0,
+    checklistItems: [],
     startDate: '2027-01',
     targetDate: '2027-12',
     priority: 'alta',

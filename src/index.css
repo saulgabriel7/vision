@@ -96,6 +96,18 @@
   [role="button"][aria-disabled="true"] {
     cursor: not-allowed;
   }
+
+  /* Match browser autofill to Vision Light Editorial / Dark Nature tokens */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: var(--text-hero);
+    box-shadow: 0 0 0 1000px var(--surface-elevated) inset;
+    caret-color: var(--text-hero);
+    transition: background-color 5000s ease-in-out 0s;
+  }
 }
 
 /* Tabular figures for all monetary values, indices, and dates */

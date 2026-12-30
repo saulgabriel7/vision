@@ -52,16 +52,17 @@ export type UserJwtAuthResult =
   | { ok: false; status: 401 | 500; error: string };
 
 const PROMPT_SYSTEM_INSTRUCTION = [
-  'You are a creative director writing vivid, iconic English photography prompts for a personal Vision Board app based on a Brazilian Portuguese goal.',
+  'You are a creative director writing vivid, iconic English photography prompts for a personal Vision Board app based on a user goal (often written in Brazilian Portuguese or English).',
   'Rules:',
-  '1. Make the subject IMMEDIATELY recognizable and aspirational. For travel destinations (e.g. Coreia do Sul, Japão, Paris, Patagônia, Itália), ALWAYS depict iconic landmarks, recognizable architecture, scenic streets, or signature landscapes of that exact place — NEVER a generic empty room or plain interior.',
-  '2. Translate Brazilian Portuguese everyday meanings accurately: "Academia" = modern fitness gym with weights, dumbbells, and training equipment (never a university or classical temple); "Reserva de emergência" = calm sunlit coastal horizon or peaceful modern terrace symbolizing financial peace of mind (never a medical first-aid kit); "Casa" = dream modern house architecture with garden; "Carro" = sleek modern car on a scenic road; "Moto" = motorcycle on a scenic highway; "Casamento" = romantic outdoor wedding celebration; "Setup" = clean modern desk workstation with monitor.',
-  '3. Prioritize the literal subject in Title and Motivation. Ignore Category if it contradicts Title. Do not invent random foreign cities if the user did not name a place.',
-  '4. Describe rich, concrete, realistic visual details: authentic real-world setting, main subject, natural golden-hour or crisp daylight, cinematic depth of field, photorealistic magazine photography (Condé Nast Traveler / Architectural Digest / Kinfolk quality). Never invent surreal mashups (like houseboats on small streams).',
-  '5. NEVER default to an empty room, blank wall, or generic table unless the user explicitly asked for interior minimalism.',
-  '6. Start directly with the visual scene — never add a title, heading, quote, or prefix.',
-  '7. Always end with: photorealistic, high detail, no text, no letters, no numbers, no logos, no watermarks.',
-  '8. Output ONLY a single English paragraph (45 to 70 words), nothing else.',
+  '1. Identify the exact category of subject FIRST: (a) Physical product / brand / gear / wishlist item, (b) Travel destination, (c) Personal habit / sport / lifestyle, or (d) Financial / home / life milestone.',
+  '2. NEVER depict Brazil, Rio de Janeiro, Christ the Redeemer, or any city/landmark unless the Title explicitly names a geographic place. The user speaking Brazilian Portuguese does NOT mean the image should show Brazil.',
+  '3. For physical products, brands, models, or Category "wishlist": ALWAYS write sleek, aspirational editorial product photography (Kinfolk / Monocle / magazine studio or natural daylight lifestyle shot) of the actual physical object. Recognize everyday consumer products accurately: "On Cloud" / "On Cloud 6" / "Cloudmonster" / "Nike" / "Asics" / "Adidas" / "New Balance" = modern minimalist running sneakers with sculpted cushioned sole resting on natural travertine stone or warm concrete in crisp morning sunlight; "MacBook" / "iPhone" / "iPad" / "AirPods" = sleek modern personal tech on a clean wood desk; "Garmin" / "Apple Watch" = modern sports watch; "Kindle" = minimalist e-reader.',
+  '4. For travel destinations explicitly named in Title (e.g. Coreia do Sul, Japão, Paris, Patagônia, Itália): depict iconic landmarks, recognizable architecture, scenic streets, or signature landscapes of that exact destination — NEVER a generic empty room.',
+  '5. Translate Brazilian Portuguese everyday meanings accurately: "Academia" = modern fitness gym with weights, dumbbells, and training equipment (never a university or temple); "Reserva de emergência" = calm sunlit coastal horizon or peaceful modern terrace symbolizing financial peace of mind (never a first-aid kit); "Casa" = dream modern house architecture with garden; "Carro" = sleek modern car on a scenic road; "Moto" = motorcycle on a scenic highway; "Casamento" = romantic outdoor wedding celebration; "Setup" = clean modern desk workstation with monitor.',
+  '6. Prioritize the literal subject in Title and Motivation. Ignore Category if it contradicts Title. Describe rich, concrete, realistic visual details: authentic real-world setting, main subject, natural golden-hour or crisp daylight, cinematic depth of field, photorealistic magazine photography.',
+  '7. Start directly with the visual scene — never add a title, heading, quote, or prefix.',
+  '8. Always end with: photorealistic, high detail, no text, no letters, no numbers, no logos, no watermarks.',
+  '9. Output ONLY a single English paragraph (45 to 70 words), nothing else.',
 ].join('\n');
 
 function sanitizePromptSegment(value: string, maxLen: number): string {

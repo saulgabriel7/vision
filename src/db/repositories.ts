@@ -5,6 +5,8 @@
 
 import type {
   FinancialTransaction,
+  GoalChecklistItem,
+  GoalType,
   StoredImageRecord,
   TransactionType,
   VisionGoal,
@@ -26,18 +28,53 @@ export function normalizeTransaction(raw: FinancialTransaction): FinancialTransa
   return mapped ? { ...raw, type: mapped } : raw;
 }
 
+/** Ensures legacy goals/snapshots always default cleanly to `goalType: 'financeiro'`. */
+export function normalizeGoal(raw: Partial<VisionGoal> & Pick<VisionGoal, 'id' | 'title'>): VisionGoal {
+  const goalType: GoalType =
+    raw.goalType === 'contador' || raw.goalType === 'marco' || raw.goalType === 'financeiro'
+      ? raw.goalType
+      : 'financeiro';
+  const targetCount =
+    typeof raw.targetCount === 'number' && Number.isFinite(raw.targetCount) && raw.targetCount >= 1
+      ? Math.trunc(raw.targetCount)
+      : 1;
+  const currentCount =
+    typeof raw.currentCount === 'number' && Number.isFinite(raw.currentCount) && raw.currentCount >= 0
+      ? Math.trunc(raw.currentCount)
+      : 0;
+  const checklistItems: GoalChecklistItem[] = Array.isArray(raw.checklistItems)
+    ? raw.checklistItems.filter(
+        (item): item is GoalChecklistItem =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof item.id === 'string' &&
+          typeof item.label === 'string' &&
+          typeof item.done === 'boolean',
+      )
+    : [];
+
+  return {
+    ...(raw as VisionGoal),
+    goalType,
+    targetCount,
+    currentCount,
+    checklistItems,
+  };
+}
+
 export const goalsRepo = {
   async getAll(): Promise<VisionGoal[]> {
     const goals = await withStore<VisionGoal[]>(STORE_NAMES.goals, 'readonly', (store) =>
       requestToPromise<VisionGoal[]>(store.getAll()),
     );
-    return goals.sort((a, b) => a.order - b.order);
+    return goals.map(normalizeGoal).sort((a, b) => a.order - b.order);
   },
 
   async getById(id: string): Promise<VisionGoal | undefined> {
-    return withStore<VisionGoal | undefined>(STORE_NAMES.goals, 'readonly', (store) =>
+    const goal = await withStore<VisionGoal | undefined>(STORE_NAMES.goals, 'readonly', (store) =>
       requestToPromise<VisionGoal | undefined>(store.get(id)),
     );
+    return goal ? normalizeGoal(goal) : undefined;
   },
 
   async put(goal: VisionGoal): Promise<VisionGoal> {

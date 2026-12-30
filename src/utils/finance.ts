@@ -10,9 +10,11 @@ import type {
   Cents,
   ConsolidatedProgress2027,
   FinancialTransaction,
+  GoalChecklistItem,
   GoalMetrics,
   GoalPaceStatus,
   GoalProjection,
+  GoalType,
   MilestonePercent,
   MilestoneState,
   MonthlyCashflow2027,
@@ -25,9 +27,19 @@ export const MILESTONE_PERCENTS: readonly MilestonePercent[] = [
   25, 50, 75, 100,
 ] as const;
 
-export const HORIZON_YEAR = 2027;
-export const DEFAULT_START_MONTH: YearMonth = '2027-01';
-export const DEFAULT_END_MONTH: YearMonth = '2027-12';
+export const HORIZON_YEAR = new Date().getFullYear();
+export const DEFAULT_START_MONTH: YearMonth = formatYearMonth(HORIZON_YEAR, 1);
+export const DEFAULT_END_MONTH: YearMonth = formatYearMonth(HORIZON_YEAR, 12);
+
+/** Returns YYYY-01 for the given calendar year. */
+export function getYearStartMonth(year: number): YearMonth {
+  return formatYearMonth(year, 1);
+}
+
+/** Returns YYYY-12 for the given calendar year. */
+export function getYearEndMonth(year: number): YearMonth {
+  return formatYearMonth(year, 12);
+}
 
 export const MONTHS_PT_BR: readonly { short: string; full: string }[] = [
   { short: 'Jan', full: 'Janeiro' },
@@ -207,18 +219,15 @@ export function addMonths(ym: YearMonth, delta: number): YearMonth {
 }
 
 /**
- * Planning reference month for the 2027 horizon.
- * Before Jan 2027 the plan starts in Jan 2027; afterwards it follows the calendar.
+ * Planning reference month based on the real calendar.
  */
 export function getPlanningReferenceMonth(now: Date = new Date()): YearMonth {
-  const current = getCurrentYearMonth(now);
-  return monthDiff(DEFAULT_START_MONTH, current) < 0 ? DEFAULT_START_MONTH : current;
+  return getCurrentYearMonth(now);
 }
 
-/** Default month for the cash flow selector, clamped into Jan..Dez 2027. */
+/** Default month for the cash flow selector, following the current calendar month. */
 export function getDefaultCashflowMonth(now: Date = new Date()): YearMonth {
-  const reference = getPlanningReferenceMonth(now);
-  return monthDiff(reference, DEFAULT_END_MONTH) < 0 ? DEFAULT_END_MONTH : reference;
+  return getCurrentYearMonth(now);
 }
 
 /**
@@ -236,6 +245,101 @@ export function calculateMonthsRemaining(
     return 0;
   }
   return diff + 1;
+}
+
+/* ==========================================================================
+   Goal type helpers & classification
+   ========================================================================== */
+
+/** Returns the effective tracking mode, safely defaulting legacy records to `financeiro`. */
+export function resolveGoalType(
+  goal: { goalType?: GoalType },
+): GoalType {
+  return goal.goalType === 'contador' || goal.goalType === 'marco' ? goal.goalType : 'financeiro';
+}
+
+/** True only for financial goals with a positive BRL target amount. */
+export function isMonetaryGoal(
+  goal: { goalType?: GoalType; targetCents: Cents },
+): boolean {
+  return resolveGoalType(goal) === 'financeiro' && Math.max(0, toIntegerCents(goal.targetCents)) > 0;
+}
+
+/** True for financial/wishlist items without a BRL price (`targetCents === 0`). */
+export function isWishlistNoPrice(
+  goal: { goalType?: GoalType; targetCents: Cents },
+): boolean {
+  return resolveGoalType(goal) === 'financeiro' && Math.max(0, toIntegerCents(goal.targetCents)) === 0;
+}
+
+/** Summarizes checklist completion for `marco` goals. */
+export function getChecklistProgress(goal: { checklistItems?: readonly GoalChecklistItem[] }): {
+  done: number;
+  total: number;
+  percent: number;
+} {
+  const items = Array.isArray(goal.checklistItems) ? goal.checklistItems : [];
+  const total = items.length;
+  if (total === 0) {
+    return { done: 0, total: 0, percent: 0 };
+  }
+  const done = items.filter((item) => item.done).length;
+  return {
+    done,
+    total,
+    percent: Number(((done / total) * 100).toFixed(2)),
+  };
+}
+
+/** Evaluates completion state for all 3 goal types and wishlist items without price. */
+export function isGoalCompleted(
+  goal: {
+    goalType?: GoalType;
+    targetCents: Cents;
+    currentCents: Cents;
+    targetCount?: number;
+    currentCount?: number;
+    completedAt?: string;
+    checklistItems?: readonly GoalChecklistItem[];
+  },
+): boolean {
+  const type = resolveGoalType(goal);
+  if (type === 'contador') {
+    const targetCount = Math.max(1, Math.trunc(goal.targetCount ?? 1));
+    const currentCount = Math.max(0, Math.trunc(goal.currentCount ?? 0));
+    return currentCount >= targetCount;
+  }
+  if (type === 'marco') {
+    const items = Array.isArray(goal.checklistItems) ? goal.checklistItems : [];
+    if (items.length > 0) {
+      return items.every((item) => item.done);
+    }
+    return Boolean(goal.completedAt);
+  }
+  const safeTarget = Math.max(0, toIntegerCents(goal.targetCents));
+  const safeCurrent = Math.max(0, toIntegerCents(goal.currentCents));
+  if (safeTarget === 0) {
+    return Boolean(goal.completedAt);
+  }
+  return safeCurrent >= safeTarget;
+}
+
+function calculatePercentMilestones(progressPercent: number): MilestoneState[] {
+  const clampedPercent = Math.min(100, Math.max(0, progressPercent));
+  return MILESTONE_PERCENTS.map((percent, index) => {
+    const prevPercent = index === 0 ? 0 : (MILESTONE_PERCENTS[index - 1] ?? 0);
+    const width = Math.max(1, percent - prevPercent);
+    const reached = clampedPercent >= percent;
+    const bandClamped = Math.min(percent, Math.max(prevPercent, clampedPercent));
+    const bandProgress = Number(((bandClamped - prevPercent) / width).toFixed(4));
+    return {
+      percent,
+      thresholdCents: 0,
+      reached,
+      remainingCents: 0,
+      bandProgress,
+    };
+  });
 }
 
 /* ==========================================================================
@@ -300,14 +404,47 @@ export function calculateGoalPaceStatus(
   goal: Pick<
     VisionGoal,
     'targetCents' | 'currentCents' | 'startDate' | 'targetDate' | 'plannedMonthlyCents'
-  >,
+  > &
+    Partial<
+      Pick<
+        VisionGoal,
+        'goalType' | 'targetCount' | 'currentCount' | 'completedAt' | 'checklistItems'
+      >
+    >,
   referenceMonth: YearMonth = getPlanningReferenceMonth(),
 ): GoalPaceStatus {
+  const goalType = resolveGoalType(goal);
+
+  if (isGoalCompleted(goal)) {
+    return 'Concluída';
+  }
+
+  if (goalType === 'contador') {
+    if (monthDiff(referenceMonth, goal.targetDate) < 0) {
+      return 'Acelerar';
+    }
+    const startMonth = goal.startDate || DEFAULT_START_MONTH;
+    if (monthDiff(startMonth, referenceMonth) < 0) {
+      return 'No ritmo';
+    }
+    const targetCount = Math.max(1, Math.trunc(goal.targetCount ?? 1));
+    const currentCount = Math.max(0, Math.trunc(goal.currentCount ?? 0));
+    const totalMonths = Math.max(1, monthDiff(startMonth, goal.targetDate) + 1);
+    const elapsedCompletedMonths = Math.max(0, monthDiff(startMonth, referenceMonth));
+    const expectedCount = Math.floor((targetCount * elapsedCompletedMonths) / totalMonths);
+    return currentCount >= expectedCount ? 'No ritmo' : 'Acelerar';
+  }
+
+  if (goalType === 'marco') {
+    return monthDiff(referenceMonth, goal.targetDate) < 0 ? 'Acelerar' : 'No ritmo';
+  }
+
   const safeTarget = Math.max(0, toIntegerCents(goal.targetCents));
   const safeCurrent = Math.max(0, toIntegerCents(goal.currentCents));
 
-  if (safeTarget === 0 || safeCurrent >= safeTarget) {
-    return 'Concluída';
+  // Wishlist item without price: calm "No ritmo" until marked as acquired
+  if (safeTarget === 0) {
+    return goal.completedAt ? 'Concluída' : 'No ritmo';
   }
 
   // Deadline already passed without full completion
@@ -343,11 +480,54 @@ export function calculateGoalPaceStatus(
   return safeCurrent >= expectedCents ? 'No ritmo' : 'Acelerar';
 }
 
-/** Computes full derived metrics for a single VisionGoal. */
+/** Computes full derived metrics for a single VisionGoal (all 3 goal types + wishlist). */
 export function calculateGoalMetrics(
   goal: VisionGoal,
   referenceMonth: YearMonth = getPlanningReferenceMonth(),
 ): GoalMetrics {
+  const goalType = resolveGoalType(goal);
+  const monthsRemaining = calculateMonthsRemaining(goal.targetDate, referenceMonth);
+  const status = calculateGoalPaceStatus(goal, referenceMonth);
+
+  if (!isMonetaryGoal(goal)) {
+    let rawProgressPercent = 0;
+
+    if (goalType === 'contador') {
+      const targetCount = Math.max(1, Math.trunc(goal.targetCount ?? 1));
+      const currentCount = Math.max(0, Math.trunc(goal.currentCount ?? 0));
+      rawProgressPercent = Number(((currentCount / targetCount) * 100).toFixed(2));
+    } else if (goalType === 'marco') {
+      const checklist = getChecklistProgress(goal);
+      rawProgressPercent =
+        checklist.total > 0 ? checklist.percent : goal.completedAt ? 100 : 0;
+    } else {
+      // financeiro with targetCents === 0 (wishlist without price)
+      rawProgressPercent = goal.completedAt ? 100 : 0;
+    }
+
+    const progressPercent = Math.min(100, Math.max(0, rawProgressPercent));
+    const milestones = calculatePercentMilestones(progressPercent);
+    const reachedMilestones = milestones.filter((m) => m.reached);
+    const highestMilestoneReached: MilestonePercent | 0 =
+      reachedMilestones.length > 0
+        ? (reachedMilestones[reachedMilestones.length - 1]?.percent ?? 0)
+        : 0;
+    const nextMilestone = milestones.find((m) => !m.reached) ?? null;
+
+    return {
+      goalId: goal.id,
+      progressPercent,
+      rawProgressPercent,
+      remainingCents: 0,
+      monthsRemaining,
+      requiredMonthlyCents: 0,
+      status,
+      milestones,
+      highestMilestoneReached,
+      nextMilestone,
+    };
+  }
+
   const safeTarget = Math.max(0, toIntegerCents(goal.targetCents));
   const safeCurrent = Math.max(0, toIntegerCents(goal.currentCents));
   const remainingCents = Math.max(0, safeTarget - safeCurrent);
@@ -356,14 +536,12 @@ export function calculateGoalMetrics(
     safeTarget > 0 ? Number(((safeCurrent / safeTarget) * 100).toFixed(2)) : 0;
   const progressPercent = Math.min(100, Math.max(0, rawProgressPercent));
 
-  const monthsRemaining = calculateMonthsRemaining(goal.targetDate, referenceMonth);
   const requiredMonthlyCents = calculateRequiredMonthlyContribution(
     safeTarget,
     safeCurrent,
     goal.targetDate,
     referenceMonth,
   );
-  const status = calculateGoalPaceStatus(goal, referenceMonth);
   const milestones = calculateMilestones(safeCurrent, safeTarget);
 
   const reachedMilestones = milestones.filter((m) => m.reached);
@@ -388,13 +566,18 @@ export function calculateGoalMetrics(
   };
 }
 
-/** Consolidated 2027 progress across all active (non-archived) VisionGoals. */
+/**
+ * Consolidated 2027 progress across all active (non-archived) VisionGoals.
+ * Financial totals (R$) strictly include only `financeiro` goals with `targetCents > 0`.
+ */
 export function calculateConsolidatedProgress2027(
   goals: readonly VisionGoal[],
   referenceMonth: YearMonth = getPlanningReferenceMonth(),
 ): ConsolidatedProgress2027 {
   const active = goals.filter((g) => !g.archived);
 
+  let financialGoals = 0;
+  let nonFinancialGoals = 0;
   let totalTargetCents = 0;
   let totalCurrentCents = 0;
   let totalRemainingCents = 0;
@@ -405,10 +588,16 @@ export function calculateConsolidatedProgress2027(
 
   for (const goal of active) {
     const metrics = calculateGoalMetrics(goal, referenceMonth);
-    totalTargetCents += Math.max(0, toIntegerCents(goal.targetCents));
-    totalCurrentCents += Math.max(0, toIntegerCents(goal.currentCents));
-    totalRemainingCents += metrics.remainingCents;
-    totalRequiredMonthlyCents += metrics.requiredMonthlyCents;
+
+    if (isMonetaryGoal(goal)) {
+      financialGoals += 1;
+      totalTargetCents += Math.max(0, toIntegerCents(goal.targetCents));
+      totalCurrentCents += Math.max(0, toIntegerCents(goal.currentCents));
+      totalRemainingCents += metrics.remainingCents;
+      totalRequiredMonthlyCents += metrics.requiredMonthlyCents;
+    } else {
+      nonFinancialGoals += 1;
+    }
 
     if (metrics.status === 'Concluída') {
       completedGoals += 1;
@@ -429,6 +618,8 @@ export function calculateConsolidatedProgress2027(
   return {
     totalGoals: goals.length,
     activeGoals: active.length,
+    financialGoals,
+    nonFinancialGoals,
     completedGoals,
     onTrackGoals,
     accelerateGoals,
@@ -451,7 +642,7 @@ export function calculateConsolidatedProgress2027(
  */
 export function calculateMonthlyCashflow2027(
   transactions: readonly FinancialTransaction[],
-  year: number = HORIZON_YEAR,
+  year: number = new Date().getFullYear(),
 ): MonthlyCashflow2027[] {
   interface Bucket {
     income: Cents;
@@ -582,7 +773,24 @@ export function calculateGoalProjection(
   goal: VisionGoal,
   transactions: readonly FinancialTransaction[],
   referenceMonth: YearMonth = getPlanningReferenceMonth(),
+  horizonYear?: number,
 ): GoalProjection {
+  const endOfHorizon = getYearEndMonth(horizonYear ?? parseYearMonth(referenceMonth).year);
+
+  if (!isMonetaryGoal(goal)) {
+    const completed = isGoalCompleted(goal);
+    return {
+      goalId: goal.id,
+      averageMonthlyCents: 0,
+      source: 'nenhum',
+      completionMonth: completed ? referenceMonth : null,
+      completed,
+      monthsVsTarget: null,
+      withinHorizon: completed,
+      totalContributedCents: 0,
+    };
+  }
+
   const safeTarget = Math.max(0, toIntegerCents(goal.targetCents));
   const safeCurrent = Math.max(0, toIntegerCents(goal.currentCents));
   const remaining = Math.max(0, safeTarget - safeCurrent);
@@ -614,7 +822,7 @@ export function calculateGoalProjection(
     completed,
     monthsVsTarget: completionMonth ? monthDiff(goal.targetDate, completionMonth) : null,
     withinHorizon: completionMonth
-      ? monthDiff(completionMonth, DEFAULT_END_MONTH) >= 0
+      ? monthDiff(completionMonth, endOfHorizon) >= 0
       : false,
     totalContributedCents,
   });

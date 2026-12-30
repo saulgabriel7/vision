@@ -12,18 +12,23 @@ import {
   calculateMonthsRemaining,
   calculateRequiredMonthlyContribution,
   formatCentsBRL,
+  isMonetaryGoal,
   parseBRLToCents,
 } from './finance';
 import { computeFourByThreeGeometry } from '../db/imageCompression';
-import { normalizeTransaction } from '../db/repositories';
+import { normalizeGoal, normalizeTransaction } from '../db/repositories';
 
 function makeGoal(overrides: Partial<VisionGoal> = {}): VisionGoal {
   return {
     id: 'goal_1',
     title: 'Reserva Horizonte',
+    goalType: 'financeiro',
     category: 'reserva',
     targetCents: 1_200_000, // R$ 12.000,00
     currentCents: 600_000, // R$ 6.000,00
+    targetCount: 1,
+    currentCount: 0,
+    checklistItems: [],
     startDate: '2027-01',
     targetDate: '2027-12',
     priority: 'alta',
@@ -188,7 +193,7 @@ describe('Vision — Financial Engine', () => {
       },
     ];
 
-    const months = calculateMonthlyCashflow2027(transactions);
+    const months = calculateMonthlyCashflow2027(transactions, 2027);
     expect(months).toHaveLength(12);
     expect(months[0]?.month).toBe('2027-01');
     expect(months[0]?.shortLabel).toBe('Jan');
@@ -310,5 +315,179 @@ describe('Vision — Financial Engine', () => {
     expect(tall.targetHeight).toBe(600);
     expect(tall.sw / tall.sh).toBeCloseTo(4 / 3, 5);
     expect(tall.sy).toBe(500);
+  });
+
+  it('supports contador goals with numeric progress and completion status', () => {
+    const running = makeGoal({
+      id: 'g_run',
+      title: 'Fazer 5 corridas de 5km',
+      goalType: 'contador',
+      category: 'saude',
+      targetCents: 0,
+      currentCents: 0,
+      targetCount: 5,
+      currentCount: 2,
+      unitLabel: 'corridas',
+      targetDate: '2027-12',
+    });
+
+    const metrics = calculateGoalMetrics(running, '2027-05');
+    expect(isMonetaryGoal(running)).toBe(false);
+    expect(metrics.progressPercent).toBe(40);
+    expect(metrics.remainingCents).toBe(0);
+    expect(metrics.requiredMonthlyCents).toBe(0);
+    expect(metrics.status).toBe('No ritmo');
+
+    const overAchieved = makeGoal({
+      ...running,
+      currentCount: 7,
+    });
+    const overMetrics = calculateGoalMetrics(overAchieved, '2027-05');
+    expect(overMetrics.progressPercent).toBe(100);
+    expect(overMetrics.status).toBe('Concluída');
+  });
+
+  it('supports binary marco and checklist marco goals', () => {
+    const binaryOpen = makeGoal({
+      id: 'g_gym',
+      title: 'Matricular na academia',
+      goalType: 'marco',
+      category: 'saude',
+      targetCents: 0,
+      currentCents: 0,
+      completedAt: undefined,
+      checklistItems: [],
+    });
+    expect(calculateGoalMetrics(binaryOpen, '2027-06').progressPercent).toBe(0);
+    expect(calculateGoalMetrics(binaryOpen, '2027-06').status).toBe('No ritmo');
+
+    const binaryDone = { ...binaryOpen, completedAt: '2027-02-10T12:00:00.000Z' };
+    expect(calculateGoalMetrics(binaryDone, '2027-06').progressPercent).toBe(100);
+    expect(calculateGoalMetrics(binaryDone, '2027-06').status).toBe('Concluída');
+
+    const checklistGoal = makeGoal({
+      id: 'g_biz',
+      title: 'Começar um negócio',
+      goalType: 'marco',
+      category: 'negocios',
+      targetCents: 0,
+      currentCents: 0,
+      checklistItems: [
+        { id: 's1', label: 'Validar ideia', done: true },
+        { id: 's2', label: 'Criar landing page', done: true },
+        { id: 's3', label: 'Primeira venda', done: false },
+        { id: 's4', label: 'Abrir CNPJ', done: false },
+      ],
+    });
+    const checkMetrics = calculateGoalMetrics(checklistGoal, '2027-06');
+    expect(checkMetrics.progressPercent).toBe(50);
+    expect(checkMetrics.status).toBe('No ritmo');
+
+    const checklistDone = {
+      ...checklistGoal,
+      checklistItems: checklistGoal.checklistItems.map((i) => ({ ...i, done: true })),
+    };
+    expect(calculateGoalMetrics(checklistDone, '2027-06').progressPercent).toBe(100);
+    expect(calculateGoalMetrics(checklistDone, '2027-06').status).toBe('Concluída');
+  });
+
+  it('supports wishlist goals with and without price', () => {
+    const wishWithPrice = makeGoal({
+      id: 'w_price',
+      title: 'Relógio mecânico',
+      goalType: 'financeiro',
+      category: 'wishlist',
+      targetCents: 300_000,
+      currentCents: 150_000,
+    });
+    expect(isMonetaryGoal(wishWithPrice)).toBe(true);
+    expect(calculateGoalMetrics(wishWithPrice, '2027-07').progressPercent).toBe(50);
+
+    const wishNoPrice = makeGoal({
+      id: 'w_free',
+      title: 'Tênis corrida neutro',
+      goalType: 'financeiro',
+      category: 'wishlist',
+      targetCents: 0,
+      currentCents: 0,
+      completedAt: undefined,
+    });
+    expect(isMonetaryGoal(wishNoPrice)).toBe(false);
+    expect(calculateGoalMetrics(wishNoPrice, '2027-07').progressPercent).toBe(0);
+    expect(calculateGoalMetrics(wishNoPrice, '2027-07').status).toBe('No ritmo');
+
+    const wishAcquired = { ...wishNoPrice, completedAt: '2027-03-01T10:00:00.000Z' };
+    expect(calculateGoalMetrics(wishAcquired, '2027-07').progressPercent).toBe(100);
+    expect(calculateGoalMetrics(wishAcquired, '2027-07').status).toBe('Concluída');
+  });
+
+  it('isolates financial totals and projections from non-financial goals', () => {
+    const goals: VisionGoal[] = [
+      makeGoal({ id: 'fin_1', targetCents: 1_200_000, currentCents: 600_000 }), // 50%, req 100_000/mo in 2027-07
+      makeGoal({
+        id: 'cnt_1',
+        goalType: 'contador',
+        category: 'saude',
+        targetCents: 999_999, // even if stale cents existed, must be ignored!
+        currentCents: 555_555,
+        targetCount: 3,
+        currentCount: 3,
+        unitLabel: 'livros',
+      }),
+      makeGoal({
+        id: 'mrc_1',
+        goalType: 'marco',
+        category: 'espiritualidade',
+        targetCents: 888_888, // must be ignored!
+        currentCents: 0,
+        completedAt: '2027-04-01T00:00:00.000Z',
+      }),
+      makeGoal({
+        id: 'wsh_free',
+        goalType: 'financeiro',
+        category: 'wishlist',
+        targetCents: 0,
+        currentCents: 0,
+      }),
+    ];
+
+    const summary = calculateConsolidatedProgress2027(goals, '2027-07');
+    expect(summary.activeGoals).toBe(4);
+    expect(summary.financialGoals).toBe(1);
+    expect(summary.nonFinancialGoals).toBe(3);
+    expect(summary.completedGoals).toBe(2);
+    expect(summary.totalTargetCents).toBe(1_200_000);
+    expect(summary.totalCurrentCents).toBe(600_000);
+    expect(summary.totalRemainingCents).toBe(600_000);
+    expect(summary.totalRequiredMonthlyCents).toBe(100_000);
+    expect(summary.overallProgressPercent).toBe(50);
+
+    const counterProjection = calculateGoalProjection(goals[1]!, [], '2027-07');
+    expect(counterProjection.averageMonthlyCents).toBe(0);
+    expect(counterProjection.totalContributedCents).toBe(0);
+    expect(counterProjection.source).toBe('nenhum');
+  });
+
+  it('normalizes legacy goals without multitype fields safely to financeiro', () => {
+    const legacy = {
+      id: 'leg_goal',
+      title: 'Meta Antiga',
+      category: 'reserva',
+      targetCents: 500_000,
+      currentCents: 100_000,
+      startDate: '2027-01',
+      targetDate: '2027-12',
+      priority: 'alta',
+      order: 0,
+      archived: false,
+      createdAt: '2027-01-01T00:00:00.000Z',
+      updatedAt: '2027-01-01T00:00:00.000Z',
+    } as Partial<VisionGoal> & Pick<VisionGoal, 'id' | 'title'>;
+
+    const normalized = normalizeGoal(legacy);
+    expect(normalized.goalType).toBe('financeiro');
+    expect(normalized.targetCount).toBe(1);
+    expect(normalized.currentCount).toBe(0);
+    expect(normalized.checklistItems).toEqual([]);
   });
 });

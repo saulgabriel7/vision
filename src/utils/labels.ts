@@ -3,7 +3,7 @@
  * Author: saulgabriel
  */
 
-import type { GoalCategory, GoalPriority, TransactionType, VisionGoal } from '../types';
+import type { GoalCategory, GoalPriority, GoalType, TransactionType, VisionGoal } from '../types';
 import { formatMonthYear } from './dates';
 
 export interface CategoryOption {
@@ -11,6 +11,12 @@ export interface CategoryOption {
   label: string;
   indexLabel: string;
 }
+
+export const GOAL_TYPE_OPTIONS: readonly { value: GoalType; label: string }[] = [
+  { value: 'financeiro', label: 'Financeiro' },
+  { value: 'contador', label: 'Contador' },
+  { value: 'marco', label: 'Marco' },
+] as const;
 
 export const GOAL_CATEGORY_OPTIONS: readonly CategoryOption[] = [
   { value: 'viagem', label: 'Viagem', indexLabel: 'VIAGENS' },
@@ -20,6 +26,10 @@ export const GOAL_CATEGORY_OPTIONS: readonly CategoryOption[] = [
   { value: 'educacao', label: 'Educação', indexLabel: 'EDUCAÇÃO' },
   { value: 'mobilidade', label: 'Mobilidade', indexLabel: 'MOBILIDADE' },
   { value: 'experiencia', label: 'Experiência', indexLabel: 'EXPERIÊNCIAS' },
+  { value: 'saude', label: 'Saúde & Esporte', indexLabel: 'SAÚDE & ESPORTE' },
+  { value: 'espiritualidade', label: 'Espiritualidade', indexLabel: 'ESPIRITUALIDADE' },
+  { value: 'negocios', label: 'Negócios', indexLabel: 'NEGÓCIOS' },
+  { value: 'wishlist', label: 'Wishlist', indexLabel: 'WISHLIST' },
   { value: 'outro', label: 'Outro', indexLabel: 'OUTROS' },
 ] as const;
 

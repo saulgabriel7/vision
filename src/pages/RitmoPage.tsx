@@ -1,10 +1,10 @@
 /**
- * Vision — Ritmo Page (Linha do Tempo 2027)
+ * Vision — Ritmo Page (Linha do Tempo anual)
  * Author: saulgabriel
  */
 
-import { useMemo } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp, useData } from '../components';
 import {
   Money,
@@ -13,11 +13,11 @@ import {
   PageTransition,
   SectionLabel,
   buttonClass,
+  iconButton,
   monoLabel,
 } from '../components/ui';
 import type { GoalMetrics, GoalProjection, VisionGoal, YearMonth } from '../types';
 import {
-  DEFAULT_START_MONTH,
   MONTHS_PT_BR,
   calculateAverageMonthlyAvailable,
   calculateConsolidatedProgress2027,
@@ -27,7 +27,11 @@ import {
   formatGoalIndex,
   formatMonthYear,
   formatMonthsDelta,
+  getYearEndMonth,
+  getYearStartMonth,
+  isMonetaryGoal,
   monthDiff,
+  parseYearMonth,
 } from '../utils';
 
 interface TimelineRow {
@@ -43,23 +47,33 @@ const PACE_SOURCE_LABEL: Record<GoalProjection['source'], string> = {
   nenhum: 'sem ritmo',
 };
 
-function clampMonthIndex(ym: YearMonth): number {
-  const diff = monthDiff(DEFAULT_START_MONTH, ym);
+function clampMonthIndex(ym: YearMonth, year: number): number {
+  const diff = monthDiff(getYearStartMonth(year), ym);
   return Math.min(11, Math.max(0, diff));
 }
 
 export function RitmoPage() {
   const { setActiveTab } = useApp();
   const { goals, transactions, loading, error, referenceMonth } = useData();
+  const refParsed = parseYearMonth(referenceMonth);
+  const [selectedYear, setSelectedYear] = useState<number>(() => refParsed.year);
+
+  const yearStart = getYearStartMonth(selectedYear);
+  const yearEnd = getYearEndMonth(selectedYear);
 
   const activeGoals = useMemo(() => goals.filter((g) => !g.archived), [goals]);
+  const monetaryGoals = useMemo(
+    () => activeGoals.filter(isMonetaryGoal),
+    [activeGoals],
+  );
+  const nonFinancialCount = activeGoals.length - monetaryGoals.length;
   const summary = useMemo(
     () => calculateConsolidatedProgress2027(activeGoals, referenceMonth),
     [activeGoals, referenceMonth],
   );
   const cashflow = useMemo(
-    () => calculateMonthlyCashflow2027(transactions),
-    [transactions],
+    () => calculateMonthlyCashflow2027(transactions, selectedYear),
+    [transactions, selectedYear],
   );
   const averageAvailable = useMemo(
     () => calculateAverageMonthlyAvailable(cashflow),
@@ -68,13 +82,13 @@ export function RitmoPage() {
 
   const rows: TimelineRow[] = useMemo(
     () =>
-      activeGoals.map((goal, index) => ({
+      monetaryGoals.map((goal, index) => ({
         goal,
         position: index + 1,
         metrics: calculateGoalMetrics(goal, referenceMonth),
-        projection: calculateGoalProjection(goal, transactions, referenceMonth),
+        projection: calculateGoalProjection(goal, transactions, referenceMonth, selectedYear),
       })),
-    [activeGoals, transactions, referenceMonth],
+    [monetaryGoals, transactions, referenceMonth, selectedYear],
   );
 
   const requiredMonthly = summary.totalRequiredMonthlyCents;
@@ -83,13 +97,14 @@ export function RitmoPage() {
     hasCashflowData && requiredMonthly > averageAvailable.averageCents
       ? requiredMonthly - averageAvailable.averageCents
       : 0;
-  const showCapacityAlert = activeGoals.length > 0 && deficitCents > 0;
+  const showCapacityAlert = monetaryGoals.length > 0 && deficitCents > 0;
 
-  const refIndex = clampMonthIndex(referenceMonth);
-  const closingWithin2027 = rows.filter(
+  const refIndex = selectedYear === refParsed.year ? refParsed.month - 1 : -1;
+  const completedMonetaryCount = rows.filter((r) => r.projection.completed).length;
+  const closingWithinYear = rows.filter(
     (r) => !r.projection.completed && r.projection.withinHorizon,
   ).length;
-  const after2027Count = rows.filter(
+  const afterYearCount = rows.filter(
     (r) =>
       !r.projection.completed &&
       r.projection.completionMonth !== null &&
@@ -101,8 +116,31 @@ export function RitmoPage() {
       <PageHeader
         indexLabel="03 / 04"
         sectionCode="RITMO"
-        title="Linha do Tempo 2027"
-        subtitle="Projeção mensal de fechamento de cada meta segundo a média atual de aportes e a capacidade livre do seu caixa."
+        title={`Ritmo Financeiro ${selectedYear}`}
+        subtitle="Quando cada meta com valor em R$ fecha no seu ritmo atual de aportes."
+        actions={
+          <div className="flex items-center gap-1.5" role="group" aria-label="Selecionar ano">
+            <button
+              type="button"
+              onClick={() => setSelectedYear((y) => y - 1)}
+              aria-label={`Ver ano ${selectedYear - 1}`}
+              className={iconButton}
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+            <span className="flex h-9 min-w-[64px] items-center justify-center rounded-[6px] border border-border bg-surface-elevated px-2.5 font-mono text-xs font-medium text-text-hero tabular-nums">
+              {selectedYear}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedYear((y) => y + 1)}
+              aria-label={`Ver ano ${selectedYear + 1}`}
+              className={iconButton}
+            >
+              <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        }
       />
 
       {error && (
@@ -168,8 +206,9 @@ export function RitmoPage() {
               <span className="ml-1 font-mono text-sm font-normal text-text-muted">/mês</span>
             </div>
             <p className="mt-1.5 text-xs text-text-muted">
-              Soma pelas datas-alvo de {String(summary.activeGoals).padStart(2, '0')}{' '}
-              {summary.activeGoals === 1 ? 'meta ativa' : 'metas ativas'}
+              Soma pelas datas-alvo de {String(monetaryGoals.length).padStart(2, '0')}{' '}
+              {monetaryGoals.length === 1 ? 'meta financeira' : 'metas financeiras'}
+              {nonFinancialCount > 0 ? ` · ${nonFinancialCount} no Board` : ''}
             </p>
           </div>
 
@@ -199,22 +238,22 @@ export function RitmoPage() {
           <div className="bg-surface px-5 py-5">
             <div className={monoLabel}>Fechamento projetado</div>
             <div className="mt-2.5 font-mono text-2xl font-medium tracking-tight text-text-hero tabular-nums">
-              {String(closingWithin2027 + summary.completedGoals).padStart(2, '0')}
+              {String(closingWithinYear + completedMonetaryCount).padStart(2, '0')}
               <span className="text-text-muted"> / </span>
-              {String(summary.activeGoals).padStart(2, '0')}
+              {String(monetaryGoals.length).padStart(2, '0')}
             </div>
             <p className="mt-1.5 text-xs text-text-muted">
-              {after2027Count > 0
-                ? `${after2027Count} ${after2027Count === 1 ? 'meta passa' : 'metas passam'} de dez/2027 no ritmo atual`
-                : summary.activeGoals === 0
-                  ? 'Nenhuma meta cadastrada ainda'
-                  : 'Projeção dentro do horizonte de 2027'}
+              {afterYearCount > 0
+                ? `${afterYearCount} ${afterYearCount === 1 ? 'meta passa' : 'metas passam'} de dez/${selectedYear} no ritmo atual`
+                : monetaryGoals.length === 0
+                  ? 'Nenhuma meta financeira cadastrada'
+                  : `Projeção dentro do horizonte de ${selectedYear}`}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Main 2027 Timeline */}
+      {/* Main annual Timeline */}
       {loading ? (
         <div className="h-64 animate-pulse rounded-[8px] border border-border bg-surface" />
       ) : rows.length === 0 ? (
@@ -226,14 +265,15 @@ export function RitmoPage() {
             +
           </span>
           <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-text-muted">
-            Jan — Dez 2027
+            Jan — Dez {selectedYear}
           </p>
           <h2 className="mt-3 font-serif text-3xl text-text-hero sm:text-4xl">
-            Nenhuma meta na linha do tempo.
+            Nenhuma meta financeira na linha do tempo.
           </h2>
           <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-text-muted">
-            Crie suas metas no Vision Board para visualizar em qual mês cada uma fecha
-            conforme seus aportes reais ou planejados.
+            {nonFinancialCount > 0
+              ? `Suas ${nonFinancialCount} ${nonFinancialCount === 1 ? 'meta não financeira segue' : 'metas não financeiras seguem'} acompanhadas no Board. Crie uma meta com valor em R$ para projetá-la aqui.`
+              : 'Crie suas metas financeiras no Vision Board para visualizar em qual mês cada uma fecha conforme seus aportes reais ou planejados.'}
           </p>
           <div className="mt-7">
             <button
@@ -247,11 +287,11 @@ export function RitmoPage() {
         </div>
       ) : (
         <section
-          aria-label="Projeção mensal de Jan a Dez 2027"
+          aria-label={`Projeção mensal de Jan a Dez ${selectedYear}`}
           className="overflow-hidden rounded-[8px] border border-border bg-surface"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-            <SectionLabel>Projeção Jan — Dez 2027</SectionLabel>
+            <SectionLabel>Projeção Jan — Dez {selectedYear}</SectionLabel>
             <div className="flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-[0.1em] text-text-muted">
               <span className="inline-flex items-center gap-1.5">
                 <span aria-hidden="true" className="inline-block h-2 w-2 rounded-[2px] bg-accent" />
@@ -299,21 +339,32 @@ export function RitmoPage() {
               {/* Goal rows */}
               <ul className="divide-y divide-border">
                 {rows.map(({ goal, position, metrics, projection }) => {
-                  const targetIdx = clampMonthIndex(goal.targetDate);
-                  const targetAfter2027 = monthDiff(goal.targetDate, '2027-12') < 0;
+                  const targetIdx = clampMonthIndex(goal.targetDate, selectedYear);
+                  const targetOutsideYear =
+                    monthDiff(goal.targetDate, yearEnd) < 0 ||
+                    monthDiff(yearStart, goal.targetDate) < 0;
                   const startIdx = clampMonthIndex(
-                    monthDiff(goal.startDate, '2027-01') > 0 ? '2027-01' : goal.startDate,
+                    monthDiff(goal.startDate, yearStart) > 0 ? yearStart : goal.startDate,
+                    selectedYear,
                   );
 
                   const hasCompletion = projection.completionMonth !== null;
+                  const completionBeforeYear =
+                    hasCompletion && monthDiff(yearStart, projection.completionMonth!) < 0;
+                  const completionInYear =
+                    hasCompletion &&
+                    !completionBeforeYear &&
+                    monthDiff(projection.completionMonth!, yearEnd) >= 0;
                   const completionIdx = hasCompletion
-                    ? clampMonthIndex(projection.completionMonth!)
+                    ? clampMonthIndex(projection.completionMonth!, selectedYear)
                     : -1;
                   const barStart = Math.min(startIdx, hasCompletion ? completionIdx : startIdx);
                   const barEnd = hasCompletion
-                    ? projection.withinHorizon
+                    ? completionInYear
                       ? completionIdx
-                      : 11
+                      : completionBeforeYear
+                        ? 0
+                        : 11
                     : targetIdx;
                   const isLate =
                     !projection.completed &&
@@ -392,7 +443,7 @@ export function RitmoPage() {
                           )}
 
                           {/* Target deadline hairline marker */}
-                          {!targetAfter2027 && (
+                          {!targetOutsideYear && (
                             <div
                               title={`Prazo: ${formatMonthYear(goal.targetDate)}`}
                               className="pointer-events-none absolute bottom-4 top-4 w-[2px] bg-text-hero/70"
@@ -403,7 +454,7 @@ export function RitmoPage() {
                           )}
 
                           {/* Projected completion marker */}
-                          {hasCompletion && projection.withinHorizon && (
+                          {hasCompletion && completionInYear && (
                             <div
                               title={`Fecha em ${formatMonthYear(projection.completionMonth!)}`}
                               className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
@@ -428,13 +479,19 @@ export function RitmoPage() {
                             </div>
                           )}
 
-                          {/* After-2027 indicator pinned at Dec edge */}
-                          {hasCompletion && !projection.withinHorizon && (
+                          {/* Outside-year indicator pinned at Jan or Dec edge */}
+                          {hasCompletion && !completionInYear && (
                             <div
-                              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[4px] border border-danger/30 bg-surface-elevated px-2 py-1 font-mono text-[10px] text-danger tabular-nums"
-                              title={`Projeção fora de 2027: ${formatMonthYear(projection.completionMonth!)}`}
+                              className={`absolute top-1/2 -translate-y-1/2 rounded-[4px] border bg-surface-elevated px-2 py-1 font-mono text-[10px] tabular-nums ${
+                                completionBeforeYear
+                                  ? 'left-2 border-milestone/40 text-milestone'
+                                  : 'right-2 border-danger/30 text-danger'
+                              }`}
+                              title={`Projeção fora de ${selectedYear}: ${formatMonthYear(projection.completionMonth!)}`}
                             >
-                              {formatMonthYear(projection.completionMonth!)} →
+                              {completionBeforeYear
+                                ? `← ${formatMonthYear(projection.completionMonth!)}`
+                                : `${formatMonthYear(projection.completionMonth!)} →`}
                             </div>
                           )}
 

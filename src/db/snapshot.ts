@@ -18,9 +18,9 @@ import {
   requestToPromise,
   transactionDone,
 } from './database';
-import { normalizeTransaction } from './repositories';
+import { normalizeGoal, normalizeTransaction } from './repositories';
 
-export const SNAPSHOT_FILENAME = 'vision-2027-snapshot.json';
+export const SNAPSHOT_FILENAME = 'vision-snapshot.json';
 
 export type SnapshotValidationResult =
   | { valid: true; snapshot: VisionBoardSnapshot }
@@ -459,7 +459,7 @@ export async function exportSnapshot(
     exportedAt: new Date().toISOString(),
     deviceLabel,
     includesImages: includeImages,
-    goals,
+    goals: goals.map(normalizeGoal),
     transactions: transactions.map(normalizeTransaction),
     images,
   };
@@ -492,7 +492,7 @@ export async function importSnapshot(snapshot: VisionBoardSnapshot): Promise<voi
   imgStore.clear();
 
   for (const goal of snapshot.goals) {
-    goalsStore.put(goal);
+    goalsStore.put(normalizeGoal(goal));
   }
   for (const item of snapshot.transactions) {
     txStore.put(normalizeTransaction(item));
@@ -536,7 +536,10 @@ export async function mergeSnapshot(
     requestToPromise<StoredImageRecord[]>(imgStore.getAll()),
   ]);
 
-  const goalsMerge = mergeRecordsByUpdatedAt(currentGoals, snapshot.goals);
+  const goalsMerge = mergeRecordsByUpdatedAt(
+    currentGoals.map(normalizeGoal),
+    snapshot.goals.map(normalizeGoal),
+  );
   const txMerge = mergeRecordsByUpdatedAt(
     currentTransactions.map(normalizeTransaction),
     normalizedIncomingTx,

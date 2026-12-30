@@ -11,12 +11,18 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type {
+  GoalChecklistItem,
+  GoalType,
+} from '../../src/types/models.js';
+import type {
   FinancialTransactionRow,
   VisionGoalRow,
   VisionGoalUpdate,
 } from '../../src/types/supabase.js';
 import type { AuthenticatedSupabaseContext } from './auth.js';
 import { brlToCents, centsToBrl, formatBrl } from './format.js';
+
+export const GOAL_TYPES = ['financeiro', 'contador', 'marco'] as const;
 
 export const GOAL_CATEGORIES = [
   'patrimonio',
@@ -26,6 +32,10 @@ export const GOAL_CATEGORIES = [
   'educacao',
   'mobilidade',
   'experiencia',
+  'saude',
+  'espiritualidade',
+  'negocios',
+  'wishlist',
   'outro',
 ] as const;
 
@@ -102,26 +112,128 @@ function extractErrorMessage(error: unknown): string {
   return String(error);
 }
 
-function formatGoalOutput(row: VisionGoalRow) {
+type GoalProgressInput = Pick<
+  VisionGoalRow,
+  | 'goal_type'
+  | 'target_amount_cents'
+  | 'current_amount_cents'
+  | 'target_count'
+  | 'current_count'
+  | 'completed_at'
+  | 'checklist_items'
+>;
+
+function resolveGoalType(value: unknown): GoalType {
+  return value === 'contador' || value === 'marco' ? value : 'financeiro';
+}
+
+function normalizeChecklistItems(value: unknown): GoalChecklistItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter(
+      (item): item is GoalChecklistItem =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as GoalChecklistItem).id === 'string' &&
+        typeof (item as GoalChecklistItem).label === 'string' &&
+        typeof (item as GoalChecklistItem).done === 'boolean',
+    )
+    .map((item) => ({ id: item.id, label: item.label, done: item.done }));
+}
+
+function computeGoalProgress(row: GoalProgressInput): {
+  goalType: GoalType;
+  targetCents: number;
+  currentCents: number;
+  targetCount: number;
+  currentCount: number;
+  checklistItems: GoalChecklistItem[];
+  isMonetary: boolean;
+  progressPercent: number;
+  isCompleted: boolean;
+} {
+  const goalType = resolveGoalType(row.goal_type);
   const targetCents = Math.max(0, toSafeCents(row.target_amount_cents));
   const currentCents = Math.max(0, toSafeCents(row.current_amount_cents));
-  const progressPercent =
-    targetCents > 0
-      ? Math.min(100, Math.max(0, Number(((currentCents / targetCents) * 100).toFixed(2))))
-      : 0;
+  const rawTargetCount = Number(row.target_count ?? 1);
+  const targetCount =
+    Number.isFinite(rawTargetCount) && rawTargetCount >= 1 ? Math.trunc(rawTargetCount) : 1;
+  const rawCurrentCount = Number(row.current_count ?? 0);
+  const currentCount =
+    Number.isFinite(rawCurrentCount) && rawCurrentCount >= 0 ? Math.trunc(rawCurrentCount) : 0;
+  const checklistItems = normalizeChecklistItems(row.checklist_items);
+  const isMonetary = goalType === 'financeiro' && targetCents > 0;
+
+  let progressPercent = 0;
+  let isCompleted = false;
+
+  if (goalType === 'contador') {
+    progressPercent = Math.min(
+      100,
+      Math.max(0, Number(((currentCount / targetCount) * 100).toFixed(2))),
+    );
+    isCompleted = currentCount >= targetCount || Boolean(row.completed_at);
+  } else if (goalType === 'marco') {
+    if (checklistItems.length > 0) {
+      const doneCount = checklistItems.filter((item) => item.done).length;
+      progressPercent = Math.min(
+        100,
+        Math.max(0, Number(((doneCount / checklistItems.length) * 100).toFixed(2))),
+      );
+      isCompleted = doneCount === checklistItems.length;
+    } else {
+      isCompleted = Boolean(row.completed_at);
+      progressPercent = isCompleted ? 100 : 0;
+    }
+  } else if (targetCents > 0) {
+    progressPercent = Math.min(
+      100,
+      Math.max(0, Number(((currentCents / targetCents) * 100).toFixed(2))),
+    );
+    isCompleted = currentCents >= targetCents;
+  } else {
+    // financeiro sem preço (ex.: wishlist)
+    isCompleted = Boolean(row.completed_at);
+    progressPercent = isCompleted ? 100 : 0;
+  }
+
+  return {
+    goalType,
+    targetCents,
+    currentCents,
+    targetCount,
+    currentCount,
+    checklistItems,
+    isMonetary,
+    progressPercent,
+    isCompleted,
+  };
+}
+
+function formatGoalOutput(row: VisionGoalRow) {
+  const progress = computeGoalProgress(row);
 
   return {
     id: row.id,
     title: row.title,
+    goal_type: progress.goalType,
     category: row.category,
     priority: row.priority,
-    target_amount_cents: targetCents,
-    target_amount_brl: centsToBrl(targetCents),
-    target_amount_formatted: formatBrl(targetCents),
-    current_amount_cents: currentCents,
-    current_amount_brl: centsToBrl(currentCents),
-    current_amount_formatted: formatBrl(currentCents),
-    progress_percent: progressPercent,
+    target_amount_cents: progress.targetCents,
+    target_amount_brl: centsToBrl(progress.targetCents),
+    target_amount_formatted: formatBrl(progress.targetCents),
+    current_amount_cents: progress.currentCents,
+    current_amount_brl: centsToBrl(progress.currentCents),
+    current_amount_formatted: formatBrl(progress.currentCents),
+    target_count: progress.targetCount,
+    current_count: progress.currentCount,
+    unit_label: row.unit_label ?? null,
+    completed_at: row.completed_at ?? null,
+    checklist_items: progress.checklistItems,
+    is_completed: progress.isCompleted,
+    progress_percent: progress.progressPercent,
     target_date: row.target_date,
     motivation_note: row.motivation_note ?? null,
     archived: row.archived,
@@ -161,6 +273,20 @@ const nonNegativeBrlSchema = z
   .finite('O valor deve ser um número finito.')
   .min(0, 'O valor deve ser maior ou igual a zero.');
 
+const checklistItemSchema = z.object({
+  id: z.string().min(1, 'O ID da etapa é obrigatório.'),
+  label: z.string().trim().min(1, 'O texto da etapa é obrigatório.'),
+  done: z.boolean(),
+});
+
+const checklistItemsSchema = z.array(checklistItemSchema);
+
+const isoTimestampSchema = z
+  .string()
+  .trim()
+  .min(1, 'Informe uma data/hora ISO válida.')
+  .refine((value) => !Number.isNaN(Date.parse(value)), 'Data/hora ISO inválida.');
+
 const positiveBrlSchema = z
   .number()
   .finite('O valor deve ser um número finito.')
@@ -184,7 +310,7 @@ export function registerVisionTools(
     'list_goals',
     {
       description:
-        'Lista as metas financeiras do Vision Board. Por padrão retorna apenas metas ativas (não arquivadas).',
+        'Lista as metas do Vision Board (financeiras, contadores/hábitos, marcos e aquisições). Por padrão retorna apenas metas ativas (não arquivadas).',
       inputSchema: {
         include_archived: z
           .boolean()
@@ -231,18 +357,49 @@ export function registerVisionTools(
     'create_goal',
     {
       description:
-        'Cria uma nova meta financeira no Vision Board. Recebe target_amount_brl em reais e converte para centavos inteiros.',
+        'Cria uma nova meta no Vision Board (financeira em R$, contador/hábito numérico, marco com ou sem checklist, ou aquisição com/sem preço). Recebe target_amount_brl em reais e converte para centavos inteiros; metas não financeiras têm target_amount_cents zerado automaticamente.',
       inputSchema: {
         title: z
           .string()
           .trim()
           .min(1, 'O título da meta é obrigatório.')
           .describe('Título curto da meta.'),
+        goal_type: z
+          .enum(GOAL_TYPES)
+          .default('financeiro')
+          .describe('Tipo de acompanhamento da meta (default: "financeiro").'),
         category: z.enum(GOAL_CATEGORIES).describe('Categoria da meta.'),
         priority: z.enum(GOAL_PRIORITIES).describe('Prioridade da meta.'),
-        target_amount_brl: nonNegativeBrlSchema.describe(
-          'Valor alvo em reais (ex.: 15000.5 para R$ 15.000,50).',
-        ),
+        target_amount_brl: nonNegativeBrlSchema
+          .default(0)
+          .describe(
+            'Valor alvo em reais (ex.: 15000.5 para R$ 15.000,50). Opcional para aquisições sem preço e ignorado/zerado em metas não financeiras.',
+          ),
+        target_count: z
+          .number()
+          .int('A meta numérica deve ser um número inteiro.')
+          .min(1, 'A meta numérica deve ser maior ou igual a 1.')
+          .default(1)
+          .describe('Meta numérica para metas do tipo "contador" (default: 1).'),
+        current_count: z
+          .number()
+          .int('O progresso atual deve ser um número inteiro.')
+          .min(0, 'O progresso atual deve ser maior ou igual a zero.')
+          .default(0)
+          .describe('Contagem inicial para metas do tipo "contador" (default: 0).'),
+        unit_label: z
+          .string()
+          .trim()
+          .nullable()
+          .optional()
+          .describe('Unidade opcional para contadores (ex.: "corridas", "livros").'),
+        completed_at: isoTimestampSchema
+          .nullable()
+          .optional()
+          .describe('Timestamp ISO opcional de conclusão (ou null).'),
+        checklist_items: checklistItemsSchema
+          .default([])
+          .describe('Lista opcional de sub-etapas para metas do tipo "marco".'),
         target_date: yearMonthSchema.describe('Mês alvo no formato YYYY-MM (ex.: 2027-12).'),
         motivation_note: z
           .string()
@@ -256,20 +413,41 @@ export function registerVisionTools(
         openWorldHint: false,
       },
     },
-    async ({ title, category, priority, target_amount_brl, target_date, motivation_note }) => {
+    async ({
+      title,
+      goal_type,
+      category,
+      priority,
+      target_amount_brl,
+      target_count,
+      current_count,
+      unit_label,
+      completed_at,
+      checklist_items,
+      target_date,
+      motivation_note,
+    }) => {
       try {
         const { supabase, userId } = await getSupabaseContext();
-        const targetAmountCents = brlToCents(target_amount_brl);
+        const effectiveGoalType = goal_type ?? 'financeiro';
+        const targetAmountCents =
+          effectiveGoalType === 'financeiro' ? brlToCents(target_amount_brl ?? 0) : 0;
 
         const { data, error } = await supabase
           .from('vision_goals')
           .insert({
             user_id: userId,
             title: title.trim(),
+            goal_type: effectiveGoalType,
             category,
             priority,
             target_amount_cents: targetAmountCents,
             current_amount_cents: 0,
+            target_count: Math.max(1, Math.trunc(target_count ?? 1)),
+            current_count: Math.max(0, Math.trunc(current_count ?? 0)),
+            unit_label: unit_label === undefined || unit_label === null ? null : unit_label.trim() || null,
+            completed_at: completed_at ?? null,
+            checklist_items: checklist_items ?? [],
             target_date,
             motivation_note: motivation_note?.trim() || null,
             milestones: [...DEFAULT_MILESTONES],
@@ -297,15 +475,39 @@ export function registerVisionTools(
     'update_goal',
     {
       description:
-        'Atualiza campos de uma meta financeira existente (título, categoria, prioridade, valor alvo, prazo, nota ou arquivamento). Para alterar o saldo acumulado, use add_transaction/delete_transaction.',
+        'Atualiza campos de uma meta existente (título, tipo, categoria, prioridade, valor alvo, contagem, etapas/checklist, conclusão, prazo, nota ou arquivamento). Para alterar o saldo acumulado em R$, use add_transaction/delete_transaction.',
       inputSchema: {
         goal_id: uuidSchema.describe('UUID da meta a ser atualizada.'),
         title: z.string().trim().min(1, 'O título não pode ser vazio.').optional(),
+        goal_type: z.enum(GOAL_TYPES).optional().describe('Novo tipo de acompanhamento da meta.'),
         category: z.enum(GOAL_CATEGORIES).optional(),
         priority: z.enum(GOAL_PRIORITIES).optional(),
         target_amount_brl: nonNegativeBrlSchema
           .optional()
           .describe('Novo valor alvo em reais (>= 0).'),
+        target_count: z
+          .number()
+          .int('A meta numérica deve ser um número inteiro.')
+          .min(1, 'A meta numérica deve ser maior ou igual a 1.')
+          .optional(),
+        current_count: z
+          .number()
+          .int('O progresso atual deve ser um número inteiro.')
+          .min(0, 'O progresso atual deve ser maior ou igual a zero.')
+          .optional(),
+        unit_label: z
+          .string()
+          .trim()
+          .nullable()
+          .optional()
+          .describe('Nova unidade para contadores (ou null para limpar).'),
+        completed_at: isoTimestampSchema
+          .nullable()
+          .optional()
+          .describe('Novo timestamp ISO de conclusão (ou null para reabrir).'),
+        checklist_items: checklistItemsSchema
+          .optional()
+          .describe('Nova lista completa de sub-etapas para metas do tipo "marco".'),
         target_date: yearMonthSchema
           .optional()
           .describe('Novo mês alvo no formato YYYY-MM.'),
@@ -327,9 +529,15 @@ export function registerVisionTools(
     async ({
       goal_id,
       title,
+      goal_type,
       category,
       priority,
       target_amount_brl,
+      target_count,
+      current_count,
+      unit_label,
+      completed_at,
+      checklist_items,
       target_date,
       motivation_note,
       archived,
@@ -338,10 +546,22 @@ export function registerVisionTools(
         const patch: VisionGoalUpdate = {};
 
         if (title !== undefined) patch.title = title.trim();
+        if (goal_type !== undefined) patch.goal_type = goal_type;
         if (category !== undefined) patch.category = category;
         if (priority !== undefined) patch.priority = priority;
         if (target_amount_brl !== undefined) {
           patch.target_amount_cents = brlToCents(target_amount_brl);
+        }
+        if (target_count !== undefined) patch.target_count = Math.max(1, Math.trunc(target_count));
+        if (current_count !== undefined) patch.current_count = Math.max(0, Math.trunc(current_count));
+        if (unit_label !== undefined) {
+          patch.unit_label = unit_label === null ? null : unit_label.trim() || null;
+        }
+        if (completed_at !== undefined) {
+          patch.completed_at = completed_at;
+        }
+        if (checklist_items !== undefined) {
+          patch.checklist_items = checklist_items;
         }
         if (target_date !== undefined) patch.target_date = target_date;
         if (motivation_note !== undefined) {
@@ -354,6 +574,55 @@ export function registerVisionTools(
         }
 
         const { supabase } = await getSupabaseContext();
+
+        // Auto-populate completed_at when a counter reaches its target or all
+        // checklist items are marked done, unless completed_at was explicitly supplied.
+        const shouldCheckAutoComplete =
+          completed_at === undefined &&
+          (goal_type !== undefined ||
+            target_count !== undefined ||
+            current_count !== undefined ||
+            checklist_items !== undefined);
+
+        if (shouldCheckAutoComplete) {
+          const existingResult = await supabase
+            .from('vision_goals')
+            .select('goal_type, target_count, current_count, completed_at, checklist_items')
+            .eq('id', goal_id)
+            .maybeSingle();
+
+          if (existingResult.error) {
+            return errorResult(`Falha ao consultar meta: ${existingResult.error.message}`);
+          }
+          if (!existingResult.data) {
+            return errorResult(`Meta não encontrada para o ID ${goal_id}.`);
+          }
+
+          const existing = existingResult.data;
+          const nextGoalType = resolveGoalType(patch.goal_type ?? existing.goal_type);
+          const nextTargetCount = Math.max(
+            1,
+            Math.trunc(Number(patch.target_count ?? existing.target_count ?? 1)),
+          );
+          const nextCurrentCount = Math.max(
+            0,
+            Math.trunc(Number(patch.current_count ?? existing.current_count ?? 0)),
+          );
+          const nextChecklist = normalizeChecklistItems(
+            patch.checklist_items ?? existing.checklist_items,
+          );
+
+          if (nextGoalType === 'contador' && nextCurrentCount >= nextTargetCount) {
+            patch.completed_at = existing.completed_at ?? new Date().toISOString();
+          } else if (
+            nextGoalType === 'marco' &&
+            nextChecklist.length > 0 &&
+            nextChecklist.every((item) => item.done)
+          ) {
+            patch.completed_at = existing.completed_at ?? new Date().toISOString();
+          }
+        }
+
         const { data, error } = await supabase
           .from('vision_goals')
           .update(patch)
@@ -592,7 +861,9 @@ export function registerVisionTools(
             .lt('date', nextMonthStart),
           supabase
             .from('vision_goals')
-            .select('target_amount_cents, current_amount_cents')
+            .select(
+              'goal_type, target_amount_cents, current_amount_cents, target_count, current_count, completed_at, checklist_items',
+            )
             .eq('archived', false),
         ]);
 
@@ -635,20 +906,27 @@ export function registerVisionTools(
         let totalCurrentCents = 0;
         let totalRemainingCents = 0;
         let completedGoalsCount = 0;
+        let financialGoalsCount = 0;
+        let nonFinancialGoalsCount = 0;
 
         for (const goal of activeGoals) {
-          const targetCents = Math.max(0, toSafeCents(goal.target_amount_cents));
-          const currentCents = Math.max(0, toSafeCents(goal.current_amount_cents));
-          totalTargetCents += targetCents;
-          totalCurrentCents += currentCents;
-          totalRemainingCents += Math.max(0, targetCents - currentCents);
-          if (targetCents === 0 || currentCents >= targetCents) {
+          const progress = computeGoalProgress(goal);
+          if (progress.isMonetary) {
+            financialGoalsCount += 1;
+            totalTargetCents += progress.targetCents;
+            totalCurrentCents += progress.currentCents;
+            totalRemainingCents += Math.max(0, progress.targetCents - progress.currentCents);
+          } else {
+            nonFinancialGoalsCount += 1;
+          }
+          if (progress.isCompleted) {
             completedGoalsCount += 1;
           }
         }
 
         // Mirrors calculateConsolidatedProgress2027 so over-funding one goal
-        // does not mask deficits in another one.
+        // does not mask deficits in another one, and non-financial goals never
+        // contaminate monetary totals.
         const cappedFundedCents = Math.max(0, totalTargetCents - totalRemainingCents);
         const overallProgressPercent =
           totalTargetCents > 0
@@ -680,6 +958,8 @@ export function registerVisionTools(
           },
           goals_summary: {
             active_goals_count: activeGoals.length,
+            financial_goals_count: financialGoalsCount,
+            non_financial_goals_count: nonFinancialGoalsCount,
             completed_goals_count: completedGoalsCount,
             total_target_cents: totalTargetCents,
             total_target_brl: centsToBrl(totalTargetCents),
